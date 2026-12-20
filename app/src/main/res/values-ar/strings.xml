@@ -1,0 +1,22 @@
+<resources>
+    <string name="nav_home">الرئيسية</string>
+    <string name="nav_create">إنشاء</string>
+    <string name="nav_inbox">الوارد</string>
+    <string name="feed_title">لك</string>
+    <string name="post_placeholder">شارك صورة أو فيديو...</string>
+    <string name="action_post">نشر</string>
+    <string name="action_like">إعجاب</string>
+    <string name="action_comment">تعليق</string>
+    <string name="action_share">مشاركة</string>
+    <string name="video_mute">كتم الصوت</string>
+    <string name="video_unmute">تشغيل الصوت</string>
+    <string name="language_title">اللغة</string>
+    <plurals name="likes_count">
+        <item quantity="zero">لا إعجابات</item>
+        <item quantity="one">إعجاب واحد</item>
+        <item quantity="two">إعجابان</item>
+        <item quantity="few">%d إعجابات</item>
+        <item quantity="many">%d إعجابًا</item>
+        <item quantity="other">%d إعجاب</item>
+    </plurals>
+</resources>

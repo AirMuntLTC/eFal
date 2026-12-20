@@ -1,0 +1,17 @@
+<resources>
+    <string name="nav_home">Beranda</string>
+    <string name="nav_create">Buat</string>
+    <string name="nav_inbox">Kotak Masuk</string>
+    <string name="feed_title">Untuk Anda</string>
+    <string name="post_placeholder">Bagikan foto atau video...</string>
+    <string name="action_post">Posting</string>
+    <string name="action_like">Suka</string>
+    <string name="action_comment">Komentar</string>
+    <string name="action_share">Bagikan</string>
+    <string name="video_mute">Bisukan video</string>
+    <string name="video_unmute">Bunyikan video</string>
+    <string name="language_title">Bahasa</string>
+    <plurals name="likes_count">
+        <item quantity="other">%d suka</item>
+    </plurals>
+</resources>

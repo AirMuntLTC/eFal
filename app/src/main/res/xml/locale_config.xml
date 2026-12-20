@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<locale-config xmlns:android="http://android.com">
+    <locale android:name="en" />
+    <locale android:name="fil" />
+    <locale android:name="es" />
+    <locale android:name="ar" />
+    <locale android:name="ja" />
+    <locale android:name="ko" />
+    <locale android:name="in" />
+    <locale android:name="zh-CN" />
+</locale-config>

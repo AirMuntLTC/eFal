@@ -1,0 +1,17 @@
+<resources>
+    <string name="nav_home">首页</string>
+    <string name="nav_create">发布</string>
+    <string name="nav_inbox">收件箱</string>
+    <string name="feed_title">为你推荐</string>
+    <string name="post_placeholder">分享照片或视频...</string>
+    <string name="action_post">发布</string>
+    <string name="action_like">赞</string>
+    <string name="action_comment">评论</string>
+    <string name="action_share">分享</string>
+    <string name="video_mute">静音</string>
+    <string name="video_unmute">取消静音</string>
+    <string name="language_title">语言</string>
+    <plurals name="likes_count">
+        <item quantity="other">%d 次赞</item>
+    </plurals>
+</resources>

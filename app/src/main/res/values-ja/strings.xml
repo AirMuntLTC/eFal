@@ -1,0 +1,17 @@
+<resources>
+    <string name="nav_home">ホーム</string>
+    <string name="nav_create">作成</string>
+    <string name="nav_inbox">受信トレイ</string>
+    <string name="feed_title">おすすめ</string>
+    <string name="post_placeholder">写真や動画をシェア...</string>
+    <string name="action_post">投稿</string>
+    <string name="action_like">いいね</string>
+    <string name="action_comment">コメント</string>
+    <string name="action_share">シェア</string>
+    <string name="video_mute">ミュート</string>
+    <string name="video_unmute">ミュート解除</string>
+    <string name="language_title">言語</string>
+    <plurals name="likes_count">
+        <item quantity="other">%d件のいいね</item>
+    </plurals>
+</resources>

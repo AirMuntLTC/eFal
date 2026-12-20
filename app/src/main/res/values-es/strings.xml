@@ -1,0 +1,18 @@
+<resources>
+    <string name="nav_home">Inicio</string>
+    <string name="nav_create">Crear</string>
+    <string name="nav_inbox">Bandeja</string>
+    <string name="feed_title">Para ti</string>
+    <string name="post_placeholder">Comparte una foto o un video...</string>
+    <string name="action_post">Publicar</string>
+    <string name="action_like">Me gusta</string>
+    <string name="action_comment">Comentar</string>
+    <string name="action_share">Compartir</string>
+    <string name="video_mute">Silenciar video</string>
+    <string name="video_unmute">Activar sonido</string>
+    <string name="language_title">Idioma</string>
+    <plurals name="likes_count">
+        <item quantity="one">%d me gusta</item>
+        <item quantity="other">%d me gusta</item>
+    </plurals>
+</resources>

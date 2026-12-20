@@ -1,0 +1,19 @@
+<resources>
+    <string name="app_name" translatable="false">SocialFeed</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_create">Create</string>
+    <string name="nav_inbox">Inbox</string>
+    <string name="feed_title">For You</string>
+    <string name="post_placeholder">Share a photo or video...</string>
+    <string name="action_post">Post</string>
+    <string name="action_like">Like</string>
+    <string name="action_comment">Comment</string>
+    <string name="action_share">Share</string>
+    <string name="video_mute">Mute video</string>
+    <string name="video_unmute">Unmute video</string>
+    <string name="language_title">Language</string>
+    <plurals name="likes_count">
+        <item quantity="one">%d like</item>
+        <item quantity="other">%d likes</item>
+    </plurals>
+</resources>

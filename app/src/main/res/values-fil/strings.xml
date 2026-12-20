@@ -1,0 +1,18 @@
+<resources>
+    <string name="nav_home">Home</string>
+    <string name="nav_create">Gumawa</string>
+    <string name="nav_inbox">Inbox</string>
+    <string name="feed_title">Para sa Iyo</string>
+    <string name="post_placeholder">Magbahagi ng larawan o video...</string>
+    <string name="action_post">I-post</string>
+    <string name="action_like">Gusto</string>
+    <string name="action_comment">Komento</string>
+    <string name="action_share">Ibahagi</string>
+    <string name="video_mute">I-mute ang video</string>
+    <string name="video_unmute">I-unmute ang video</string>
+    <string name="language_title">Wika</string>
+    <plurals name="likes_count">
+        <item quantity="one">%d gusto</item>
+        <item quantity="other">%d mga gusto</item>
+    </plurals>
+</resources>
