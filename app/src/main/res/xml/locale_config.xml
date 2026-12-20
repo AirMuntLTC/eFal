@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<locale-config xmlns:android="http://android.com">
+<locale-config xmlns:android="http://schemasabout:sanitizedapk/res/android">
     <locale android:name="en" />
     <locale android:name="fil" />
     <locale android:name="es" />
