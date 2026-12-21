@@ -36,13 +36,13 @@ fun FloatingNavigationCapsule(
     Surface(
         modifier = modifier
             .navigationBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 12.dp)
-            .height(62.dp)
+            .padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 4.dp)
+            .height(56.dp)
             .fillMaxWidth(),
-        shape = RoundedCornerShape(32.dp),
+        shape = RoundedCornerShape(28.dp),
         color = EfalColors.ElevatedSheet,
-        shadowElevation = 10.dp,
-        border = BorderStroke(0.6.dp, EfalColors.HairlineDivider)
+        shadowElevation = 8.dp,
+        border = BorderStroke(0.5.dp, EfalColors.HairlineDivider)
     ) {
         Row(
             modifier = Modifier
@@ -102,7 +102,7 @@ private fun NavCapsuleButton(
 
     Box(
         modifier = Modifier
-            .size(46.dp)
+            .size(42.dp)
             .clip(CircleShape)
             .background(pillBg)
             .clickable(
@@ -116,13 +116,13 @@ private fun NavCapsuleButton(
             painter = painterResource(iconRes),
             contentDescription = contentDesc,
             tint = EfalColors.PrimaryText,
-            modifier = Modifier.size(23.dp)
+            modifier = Modifier.size(22.dp)
         )
         if (showDot) {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 10.dp, end = 10.dp)
+                    .padding(top = 9.dp, end = 9.dp)
                     .size(7.dp)
                     .clip(CircleShape)
                     .background(EfalColors.LikeRed)

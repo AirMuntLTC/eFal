@@ -66,7 +66,7 @@ fun EfalAppRoot() {
 
     // Base64-decoded sample media URLs so browser never alters them
     val vidUrl = remember {
-        String(android.util.Base64.decode("aHR0cHM6Ly9jb21tb25kYXRhc3RvcmUuZ29vZ2xlYXBpcy5jb20vZ3R2LXZpZGVvcy1idWNrZXQvc2FtcGxlL0ZvckJpZ2dlckJsaXplcy5tcDQ=", 0))
+        String(android.util.Base64.decode("aHR0cHM6Ly9jb21tb25kYXRhc3RvcmUuZ29vZ2xlYXBpcy5jb20vZ3R2LXZpZGVvcy1idWNrZXQvc2FtcGxlL0ZvckJpZ2dlckJsYXplcy5tcDQ=", 0))
     }
     val img1 = remember {
         String(android.util.Base64.decode("aHR0cHM6Ly9waWNzdW0ucGhvdG9zL3NlZWQvZWZhbDEvMTA4MC8xMzUw", 0))
@@ -120,9 +120,9 @@ fun EfalAppRoot() {
                     timeAgo = "2h",
                     ageSeconds = 7200L,
                     caption = "Zero-lag Media3 TextureView autoplay with global mute toggle and tap play/pause.",
-                    mediaUrls = listOf(vidUrl),
+                    mediaUrls = listOf(vidUrl, img2),
                     isVideo = true,
-                    aspectRatio = 1.0f,
+                    aspectRatio = 1.45f,
                     initialLikes = 619,
                     commentsCount = 54
                 )

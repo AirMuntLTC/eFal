@@ -21,10 +21,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.Player
+import coil3.compose.AsyncImage
 import com.efal.efal.R
 import com.efal.efal.ui.theme.EfalColors
 import kotlinx.coroutines.delay
@@ -33,6 +36,7 @@ import kotlinx.coroutines.delay
 fun InstagramVideoMedia(
     postId: String,
     videoUrl: String,
+    thumbnailUrl: String?,
     aspectRatio: Float,
     isCurrentlyVisible: Boolean,
     playerPool: FeedVideoPlayerPool,
@@ -44,6 +48,7 @@ fun InstagramVideoMedia(
     var isUserPaused by remember(postId) { mutableStateOf(false) }
     var showPlayFlash by remember { mutableStateOf(false) }
     var showHeartBurst by remember { mutableStateOf(false) }
+    var firstFrameRendered by remember(postId) { mutableStateOf(false) }
 
     val heartScale by animateFloatAsState(
         targetValue = if (showHeartBurst) 1.15f else 0f,
@@ -51,11 +56,24 @@ fun InstagramVideoMedia(
         label = "videoHeartBurst"
     )
 
+    DisposableEffect(playerPool.currentPlayer, postId) {
+        val listener = object : Player.Listener {
+            override fun onRenderedFirstFrame() {
+                firstFrameRendered = true
+            }
+        }
+        playerPool.currentPlayer.addListener(listener)
+        onDispose {
+            playerPool.currentPlayer.removeListener(listener)
+        }
+    }
+
     LaunchedEffect(isCurrentlyVisible, isUserPaused, videoUrl) {
         if (isCurrentlyVisible && !isUserPaused) {
             playerPool.attachAndPlay(postId, videoUrl, textureView)
         } else if (!isCurrentlyVisible) {
             isUserPaused = false
+            firstFrameRendered = false
             playerPool.detach(postId, textureView)
         } else {
             playerPool.currentPlayer.pause()
@@ -85,8 +103,8 @@ fun InstagramVideoMedia(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .aspectRatio(aspectRatio)
-            .background(EfalColors.SecondarySurface)
+            .aspectRatio(aspectRatio.coerceAtLeast(1.33f))
+            .background(Color(0xFF111111))
             .pointerInput(postId) {
                 detectTapGestures(
                     onTap = {
@@ -112,7 +130,15 @@ fun InstagramVideoMedia(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Center 56dp Play Badge (persists when paused, flashes 650ms on resume)
+        if (!firstFrameRendered && !thumbnailUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = thumbnailUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
         AnimatedVisibility(
             visible = isUserPaused || showPlayFlash,
             enter = fadeIn(),
@@ -121,7 +147,7 @@ fun InstagramVideoMedia(
         ) {
             Box(
                 modifier = Modifier
-                    .size(56.dp)
+                    .size(52.dp)
                     .clip(CircleShape)
                     .background(Color(0x88000000)),
                 contentAlignment = Alignment.Center
@@ -130,12 +156,11 @@ fun InstagramVideoMedia(
                     painter = painterResource(R.drawable.ic_play),
                     contentDescription = null,
                     tint = Color.White,
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.size(26.dp)
                 )
             }
         }
 
-        // Double-Tap Spring Heart Burst
         if (heartScale > 0.01f) {
             Icon(
                 painter = painterResource(R.drawable.ic_heart_filled),
@@ -143,12 +168,11 @@ fun InstagramVideoMedia(
                 tint = Color.White,
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .size(84.dp)
+                    .size(80.dp)
                     .scale(heartScale)
             )
         }
 
-        // Bottom-Right 28dp x 28dp Global Feed Mute Toggle
         Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
