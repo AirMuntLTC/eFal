@@ -29,6 +29,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.efal.core.bridge.EfalNativeBridge
+import com.efal.core.bridge.EngineDiagnostics
 import com.efal.efal.R
 import com.efal.efal.data.model.FeedPost
 import com.efal.efal.data.model.StoryItem
@@ -51,19 +52,19 @@ fun FeedScreen(
 
     val rankedPosts = remember(posts) {
         posts.sortedByDescending { post ->
-            if (EfalNativeBridge.isEngineReady()) {
-                EfalNativeBridge.computeFeedScore(
-                    post.initialLikes.toLong(),
-                    post.commentsCount.toLong(),
-                    post.ageSeconds
-                )
-            } else {
-                post.initialLikes.toDouble()
-            }
+            val seenPenalty = if (EfalNativeBridge.isCppReady() && EfalNativeBridge.hasSeenPost(post.id)) 0.65 else 1.0
+            val score = EngineDiagnostics.rankPostSafe(
+                likes = post.initialLikes.toLong(),
+                comments = post.commentsCount.toLong(),
+                shares = (post.commentsCount / 2).toLong(),
+                watchRatio = if (post.isVideo) 0.85 else 0.50,
+                verified = post.verified,
+                ageSeconds = post.ageSeconds
+            )
+            score * seenPenalty
         }
     }
 
-    // Track single most-visible video post with >= 60% viewport visibility
     val activeVideoPostId by remember(rankedPosts) {
         derivedStateOf {
             val layoutInfo = listState.layoutInfo
@@ -74,13 +75,17 @@ fun FeedScreen(
 
             for (item in layoutInfo.visibleItemsInfo) {
                 val keyStr = item.key as? String ?: continue
-                val post = rankedPosts.find { it.id == keyStr && it.isVideo } ?: continue
+                val post = rankedPosts.find { it.id == keyStr } ?: continue
                 if (item.size <= 0) continue
                 val visibleTop = maxOf(item.offset, viewportStart)
                 val visibleBottom = minOf(item.offset + item.size, viewportEnd)
                 val visibleHeight = (visibleBottom - visibleTop).coerceAtLeast(0)
                 val fraction = visibleHeight.toFloat() / item.size.toFloat()
-                if (fraction >= 0.60f && fraction > bestFraction) {
+
+                if (fraction >= 0.50f && EfalNativeBridge.isCppReady()) {
+                    EfalNativeBridge.markPostSeen(post.id)
+                }
+                if (post.isVideo && fraction >= 0.60f && fraction > bestFraction) {
                     bestFraction = fraction
                     bestId = post.id
                 }
@@ -106,7 +111,10 @@ fun FeedScreen(
                 post = post,
                 isVideoVisible = post.isVideo && post.id == activeVideoPostId,
                 playerPool = playerPool,
-                onShareClick = { onSharePost(post) },
+                onShareClick = {
+                    EngineDiagnostics.createVerifiedCursor(post.id)
+                    onSharePost(post)
+                },
                 onMoreClick = { onMoreOptionsClick(post) }
             )
             Spacer(modifier = Modifier.height(14.dp))
@@ -176,15 +184,25 @@ private fun InstagramFeedPostItem(
 ) {
     var liked by remember(post.id) { mutableStateOf(false) }
     var bookmarked by remember(post.id) { mutableStateOf(false) }
+    var lastLikeMs by remember(post.id) { mutableLongStateOf(0L) }
     val likeCount = if (liked) post.initialLikes + 1 else post.initialLikes
     val pagerState = rememberPagerState(pageCount = { maxOf(1, post.mediaUrls.size) })
+
+    val toggleLikeSafe: (Boolean?) -> Unit = { forcedState ->
+        val now = System.currentTimeMillis()
+        val allowed = !EfalNativeBridge.isRustReady() ||
+                EfalNativeBridge.validateActionBurst(lastLikeMs, now, 180L)
+        if (allowed) {
+            lastLikeMs = now
+            liked = forcedState ?: !liked
+        }
+    }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(EfalColors.PrimaryBackground)
     ) {
-        // Post Header
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -234,7 +252,6 @@ private fun InstagramFeedPostItem(
             )
         }
 
-        // Media Surface (Video or Multi-Photo Carousel)
         if (post.isVideo && post.mediaUrls.isNotEmpty()) {
             InstagramVideoMedia(
                 postId = post.id,
@@ -242,18 +259,17 @@ private fun InstagramFeedPostItem(
                 aspectRatio = post.aspectRatio,
                 isCurrentlyVisible = isVideoVisible,
                 playerPool = playerPool,
-                onDoubleTapLike = { liked = true }
+                onDoubleTapLike = { toggleLikeSafe(true) }
             )
         } else if (post.mediaUrls.isNotEmpty()) {
             InstagramPhotoCarousel(
                 mediaUrls = post.mediaUrls,
                 aspectRatio = post.aspectRatio,
                 pagerState = pagerState,
-                onDoubleTapLike = { liked = true }
+                onDoubleTapLike = { toggleLikeSafe(true) }
             )
         }
 
-        // Action Row + Centered Carousel Pagination Dots + Bookmark
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -273,7 +289,7 @@ private fun InstagramFeedPostItem(
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
-                            onClick = { liked = !liked }
+                            onClick = { toggleLikeSafe(null) }
                         )
                 )
                 Icon(
@@ -317,7 +333,6 @@ private fun InstagramFeedPostItem(
             )
         }
 
-        // Likes Count & Inline Caption
         Column(modifier = Modifier.padding(horizontal = 12.dp)) {
             Text(
                 text = pluralStringResource(R.plurals.likes_count, likeCount, likeCount),
