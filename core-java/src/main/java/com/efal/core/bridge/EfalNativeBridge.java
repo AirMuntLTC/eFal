@@ -95,6 +95,18 @@ public final class EfalNativeBridge {
             double[] affinity,
             double[] out
     );
+    /** Upserts feed metadata. Pass at most 200 posts per call. */
+    public static native void nativeUpsertFeedMetadata(
+            String[] ids,
+            String[] authors,
+            long[] timestampsMs,
+            long[] likes,
+            long[] comments,
+            long[] shares
+    );
+    public static native void nativeMarkFeedSeen(String postId);
+    /** Returns the candidate ids that are not yet seen. Pass at most 200 ids per call. */
+    public static native String[] nativeFilterUnseenIds(String[] candidateIds);
     public static native String computeContentFingerprint(String payload);
     public static native boolean validateActionBurst(long lastActionMs, long nowMs, long minIntervalMs);
     public static native boolean checkRateLimit(int actionType, long nowMs);

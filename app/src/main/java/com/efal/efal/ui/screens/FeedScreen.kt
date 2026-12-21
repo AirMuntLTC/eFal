@@ -6,9 +6,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
@@ -27,71 +27,54 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import com.efal.core.bridge.EfalNativeBridge
-import com.efal.core.bridge.EngineDiagnostics
 import com.efal.efal.R
 import com.efal.efal.data.model.FeedPost
 import com.efal.efal.data.model.StoryItem
+import com.efal.efal.engine.EfalEngine
 import com.efal.efal.ui.feed.CarouselPaginationDots
+import com.efal.efal.ui.feed.FeedImagePrefetcher
+import com.efal.efal.ui.feed.FeedVideoPlayerPool
 import com.efal.efal.ui.feed.InstagramPhotoCarousel
 import com.efal.efal.ui.feed.InstagramVideoMedia
-import com.efal.efal.ui.feed.rememberFeedVideoPlayerPool
 import com.efal.efal.ui.theme.EfalColors
+import kotlinx.coroutines.flow.distinctUntilChanged
 
+/**
+ * Renders posts in the order given. The caller supplies `rankedPosts` already sorted
+ * by FeedViewModel, so this composable never sorts or calls native code.
+ */
 @Composable
 fun FeedScreen(
-    posts: List<FeedPost>,
+    rankedPosts: List<FeedPost>,
     stories: List<StoryItem>,
     savedPostIds: Set<String>,
     onToggleSavePost: (String) -> Unit,
     onSharePost: (FeedPost) -> Unit,
     onMoreOptionsClick: (FeedPost) -> Unit,
+    onPostVisible: (String) -> Unit,
+    listState: LazyListState,
+    playerPool: FeedVideoPlayerPool,
     modifier: Modifier = Modifier
 ) {
-    val listState = rememberLazyListState()
-    val playerPool = rememberFeedVideoPlayerPool()
+    val postsById = remember(rankedPosts) { rankedPosts.associateBy { it.id } }
+    val currentOnPostVisible by rememberUpdatedState(onPostVisible)
 
-    val rankedPosts = remember(posts) {
-        posts.sortedByDescending { post ->
-            val seenPenalty = if (EfalNativeBridge.isCppReady() && EfalNativeBridge.hasSeenPost(post.id)) 0.65 else 1.0
-            val score = EngineDiagnostics.rankPostSafe(
-                post.initialLikes.toLong(),
-                post.commentsCount.toLong(),
-                (post.commentsCount / 2).toLong(),
-                if (post.isVideo) 0.85 else 0.50,
-                post.verified,
-                post.ageSeconds
-            )
-            score * seenPenalty
-        }
+    FeedImagePrefetcher(listState = listState, posts = rankedPosts)
+
+    val activeVideoPostId by remember(postsById) {
+        derivedStateOf { findActiveVideoPostId(listState, postsById) }
     }
 
-    val activeVideoPostId by remember(rankedPosts) {
-        derivedStateOf {
-            val layoutInfo = listState.layoutInfo
-            val viewportStart = layoutInfo.viewportStartOffset
-            val viewportEnd = layoutInfo.viewportEndOffset
-            var bestId: String? = null
-            var bestFraction = 0f
+    LaunchedEffect(postsById) {
+        snapshotFlow { visiblePostIds(listState, postsById) }
+            .distinctUntilChanged()
+            .collect { ids -> ids.forEach { currentOnPostVisible(it) } }
+    }
 
-            for (item in layoutInfo.visibleItemsInfo) {
-                val keyStr = item.key as? String ?: continue
-                val post = rankedPosts.find { it.id == keyStr } ?: continue
-                if (item.size <= 0) continue
-                val visibleTop = maxOf(item.offset, viewportStart)
-                val visibleBottom = minOf(item.offset + item.size, viewportEnd)
-                val visibleHeight = (visibleBottom - visibleTop).coerceAtLeast(0)
-                val fraction = visibleHeight.toFloat() / item.size.toFloat()
-
-                if (fraction >= 0.50f && EfalNativeBridge.isCppReady()) {
-                    EfalNativeBridge.markPostSeen(post.id)
-                }
-                if (post.isVideo && fraction >= 0.55f && fraction > bestFraction) {
-                    bestFraction = fraction
-                    bestId = post.id
-                }
-            }
-            bestId
+    LaunchedEffect(activeVideoPostId, rankedPosts) {
+        val next = nextVideoAfter(rankedPosts, activeVideoPostId)
+        if (next != null) {
+            playerPool.prebufferNext(next.id, next.mediaUrls.first())
         }
     }
 
@@ -114,15 +97,55 @@ fun FeedScreen(
                 isVideoVisible = post.isVideo && post.id == activeVideoPostId,
                 playerPool = playerPool,
                 onToggleBookmark = { onToggleSavePost(post.id) },
-                onShareClick = {
-                    EngineDiagnostics.createVerifiedCursor(post.id)
-                    onSharePost(post)
-                },
+                onShareClick = { onSharePost(post) },
                 onMoreClick = { onMoreOptionsClick(post) }
             )
             Spacer(modifier = Modifier.height(14.dp))
         }
     }
+}
+
+/** Fraction of each item that is inside the viewport, keyed by item key. */
+private fun visibleFractions(state: LazyListState): List<Pair<String, Float>> {
+    val info = state.layoutInfo
+    val viewportStart = info.viewportStartOffset
+    val viewportEnd = info.viewportEndOffset
+    val result = ArrayList<Pair<String, Float>>(info.visibleItemsInfo.size)
+    for (item in info.visibleItemsInfo) {
+        val key = item.key as? String ?: continue
+        if (item.size <= 0) continue
+        val visible = (minOf(item.offset + item.size, viewportEnd) - maxOf(item.offset, viewportStart))
+            .coerceAtLeast(0)
+        result += key to visible.toFloat() / item.size.toFloat()
+    }
+    return result
+}
+
+private fun visiblePostIds(state: LazyListState, postsById: Map<String, FeedPost>): List<String> =
+    visibleFractions(state)
+        .filter { (id, fraction) -> fraction >= 0.5f && postsById.containsKey(id) }
+        .map { it.first }
+
+private fun findActiveVideoPostId(state: LazyListState, postsById: Map<String, FeedPost>): String? {
+    var bestId: String? = null
+    var bestFraction = 0f
+    for ((id, fraction) in visibleFractions(state)) {
+        val post = postsById[id] ?: continue
+        if (post.isVideo && fraction >= 0.55f && fraction > bestFraction) {
+            bestFraction = fraction
+            bestId = id
+        }
+    }
+    return bestId
+}
+
+private fun nextVideoAfter(posts: List<FeedPost>, activeId: String?): FeedPost? {
+    val start = if (activeId == null) 0 else posts.indexOfFirst { it.id == activeId } + 1
+    for (i in start.coerceAtLeast(0) until posts.size) {
+        val post = posts[i]
+        if (post.isVideo && post.id != activeId && post.mediaUrls.isNotEmpty()) return post
+    }
+    return null
 }
 
 @Composable
@@ -182,7 +205,7 @@ private fun InstagramFeedPostItem(
     post: FeedPost,
     isBookmarked: Boolean,
     isVideoVisible: Boolean,
-    playerPool: com.efal.efal.ui.feed.FeedVideoPlayerPool,
+    playerPool: FeedVideoPlayerPool,
     onToggleBookmark: () -> Unit,
     onShareClick: () -> Unit,
     onMoreClick: () -> Unit
@@ -194,9 +217,7 @@ private fun InstagramFeedPostItem(
 
     val toggleLikeSafe: (Boolean?) -> Unit = { forcedState ->
         val now = System.currentTimeMillis()
-        val allowed = !EfalNativeBridge.isRustReady() ||
-                EfalNativeBridge.validateActionBurst(lastLikeMs, now, 180L)
-        if (allowed) {
+        if (EfalEngine.canLike(lastLikeMs, now)) {
             lastLikeMs = now
             liked = forcedState ?: !liked
         }

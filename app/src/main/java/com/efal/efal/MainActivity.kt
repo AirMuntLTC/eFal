@@ -10,6 +10,7 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -21,18 +22,18 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
-import com.efal.core.bridge.EfalNativeBridge
-import com.efal.core.bridge.EngineDiagnostics
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.efal.efal.data.model.EfalTab
 import com.efal.efal.data.model.FeedPost
-import com.efal.efal.data.model.StoryItem
-import com.efal.efal.data.model.UserProfile
 import com.efal.efal.ui.components.EfalBottomSheet
 import com.efal.efal.ui.components.EfalConfirmationDialog
 import com.efal.efal.ui.components.FloatingNavigationCapsule
+import com.efal.efal.ui.feed.rememberFeedVideoPlayerPool
 import com.efal.efal.ui.screens.FeedScreen
 import com.efal.efal.ui.screens.PostDetailViewerSheet
 import com.efal.efal.ui.screens.ProfileScreen
+import com.efal.efal.ui.state.FeedViewModel
 import com.efal.efal.ui.theme.EfalColors
 import com.efal.efal.ui.theme.EfalTheme
 
@@ -56,9 +57,10 @@ class MainActivity : AppCompatActivity() {
             statusBarStyle = SystemBarStyle.light(AndroidColor.WHITE, AndroidColor.WHITE),
             navigationBarStyle = SystemBarStyle.light(AndroidColor.WHITE, AndroidColor.WHITE)
         )
+        val feedViewModel = ViewModelProvider(this)[FeedViewModel::class.java]
         setContent {
             EfalTheme {
-                EfalAppRoot()
+                EfalAppRoot(viewModel = feedViewModel)
             }
         }
     }
@@ -66,7 +68,14 @@ class MainActivity : AppCompatActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EfalAppRoot() {
+fun EfalAppRoot(viewModel: FeedViewModel) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val allPosts by viewModel.allPosts.collectAsStateWithLifecycle()
+
+    // Hoisted above the tab switch so the players and scroll position survive navigation.
+    val feedListState = rememberLazyListState()
+    val playerPool = rememberFeedVideoPlayerPool()
+
     var selectedTab by remember { mutableStateOf(EfalTab.HOME) }
     var showLanguageSheet by remember { mutableStateOf(false) }
     var showCreateSheet by remember { mutableStateOf(false) }
@@ -75,110 +84,19 @@ fun EfalAppRoot() {
     var postToDelete by remember { mutableStateOf<FeedPost?>(null) }
     var newPostCaption by remember { mutableStateOf("") }
 
-    val vidUrl = remember {
-        String(android.util.Base64.decode("aHR0cHM6Ly9jb21tb25kYXRhc3RvcmUuZ29vZ2xlYXBpcy5jb20vZ3R2LXZpZGVvcy1idWNrZXQvc2FtcGxlL0ZvckJpZ2dlckJsYXplcy5tcDQ=", 0))
-    }
-    val img1 = remember {
-        String(android.util.Base64.decode("aHR0cHM6Ly9waWNzdW0ucGhvdG9zL3NlZWQvZWZhbDEvMTA4MC8xMzUw", 0))
-    }
-    val img2 = remember {
-        String(android.util.Base64.decode("aHR0cHM6Ly9waWNzdW0ucGhvdG9zL3NlZWQvZWZhbDIvMTA4MC8xMzUw", 0))
-    }
-    val img3 = remember {
-        String(android.util.Base64.decode("aHR0cHM6Ly9waWNzdW0ucGhvdG9zL3NlZWQvZWZhbDMvMTA4MC8xMzUw", 0))
-    }
-    val avatar1 = remember {
-        String(android.util.Base64.decode("aHR0cHM6Ly9waWNzdW0ucGhvdG9zL3NlZWQvYXZhdGFyMS8yMDAvMjAw", 0))
-    }
-    val avatar2 = remember {
-        String(android.util.Base64.decode("aHR0cHM6Ly9waWNzdW0ucGhvdG9zL3NlZWQvYXZhdGFyMi8yMDAvMjAw", 0))
-    }
+    val currentUser = uiState.currentUser
+    val savedPostIds = uiState.savedPostIds
 
-    // Current user starts with null avatarUrl so the circular profile placeholder shows until updated
-    var currentUser by remember {
-        mutableStateOf(
-            UserProfile(
-                id = "u_current",
-                displayName = "eFal Creator",
-                handle = "@creator",
-                bio = "Building on eFal Polyglot Engine (Rust + C++20 + Java JNI)",
-                avatarUrl = null,
-                verified = true,
-                followersCount = 1240L,
-                followingCount = 185L
-            )
-        )
+    val onToggleSave: (String) -> Unit = remember(viewModel) { viewModel::toggleSavePost }
+    val onPostVisible: (String) -> Unit = remember(viewModel) { viewModel::markPostSeen }
+    val onSharePost: (FeedPost) -> Unit = remember { { _: FeedPost -> } }
+    val onMoreOptions: (FeedPost) -> Unit = remember { { post: FeedPost -> postToDelete = post } }
+
+    val userPosts = remember(allPosts, currentUser.handle) {
+        allPosts.filter { it.handle == currentUser.handle }
     }
-
-    val stories = remember {
-        listOf(
-            StoryItem("s1", "Your Story", avatar1, false),
-            StoryItem("s2", "gensan.dev", avatar2, false),
-            StoryItem("s3", "aria.studio", img1, false),
-            StoryItem("s4", "kenji.fx", img2, true)
-        )
-    }
-
-    var posts by remember {
-        mutableStateOf(
-            listOf(
-                FeedPost(
-                    id = "p1",
-                    authorName = "eFal Official",
-                    handle = "@efal",
-                    avatarUrl = avatar1,
-                    verified = true,
-                    timeAgo = "1h",
-                    ageSeconds = 3600L,
-                    caption = "Swipe left and right through multi-photo carousels with smooth 120fps paging.",
-                    mediaUrls = listOf(img1, img2, img3),
-                    isVideo = false,
-                    aspectRatio = 0.8f,
-                    initialLikes = 342,
-                    commentsCount = 28
-                ),
-                FeedPost(
-                    id = "p2",
-                    authorName = "Sarangani Motion",
-                    handle = "@sarangani",
-                    avatarUrl = avatar2,
-                    verified = true,
-                    timeAgo = "2h",
-                    ageSeconds = 7200L,
-                    caption = "Zero-lag Media3 TextureView autoplay with global mute toggle and tap play/pause.",
-                    mediaUrls = listOf(vidUrl, img2),
-                    isVideo = true,
-                    aspectRatio = 1.45f,
-                    initialLikes = 619,
-                    commentsCount = 54
-                ),
-                FeedPost(
-                    id = "p3",
-                    authorName = currentUser.displayName,
-                    handle = currentUser.handle,
-                    avatarUrl = avatar1,
-                    verified = true,
-                    timeAgo = "4h",
-                    ageSeconds = 14400L,
-                    caption = "First post on my eFal profile grid!",
-                    mediaUrls = listOf(img3, img1),
-                    isVideo = false,
-                    aspectRatio = 0.8f,
-                    initialLikes = 94,
-                    commentsCount = 12
-                )
-            )
-        )
-    }
-
-    var savedPostIds by remember { mutableStateOf(setOf("p2")) }
-
-    val toggleSavePost: (String) -> Unit = { postId ->
-        savedPostIds = if (savedPostIds.contains(postId)) {
-            savedPostIds - postId
-        } else {
-            savedPostIds + postId
-        }
+    val savedPosts = remember(allPosts, savedPostIds) {
+        allPosts.filter { savedPostIds.contains(it.id) }
     }
 
     Box(
@@ -189,8 +107,8 @@ fun EfalAppRoot() {
         if (selectedTab == EfalTab.PROFILE) {
             ProfileScreen(
                 profile = currentUser,
-                userPosts = posts.filter { it.handle == currentUser.handle },
-                savedPosts = posts.filter { savedPostIds.contains(it.id) },
+                userPosts = userPosts,
+                savedPosts = savedPosts,
                 onEditProfileClick = { showEditProfileSheet = true },
                 onTileClick = { post -> viewingPost = post },
                 modifier = Modifier.fillMaxSize()
@@ -236,16 +154,15 @@ fun EfalAppRoot() {
                 }
             ) { innerPadding ->
                 FeedScreen(
-                    posts = posts,
-                    stories = stories,
+                    rankedPosts = uiState.rankedPosts,
+                    stories = uiState.stories,
                     savedPostIds = savedPostIds,
-                    onToggleSavePost = toggleSavePost,
-                    onSharePost = { post ->
-                        if (EfalNativeBridge.isEngineReady()) {
-                            EfalNativeBridge.encodePaginationCursor(System.currentTimeMillis(), post.id)
-                        }
-                    },
-                    onMoreOptionsClick = { post -> postToDelete = post },
+                    onToggleSavePost = onToggleSave,
+                    onSharePost = onSharePost,
+                    onMoreOptionsClick = onMoreOptions,
+                    onPostVisible = onPostVisible,
+                    listState = feedListState,
+                    playerPool = playerPool,
                     modifier = Modifier.padding(innerPadding)
                 )
             }
@@ -278,17 +195,11 @@ fun EfalAppRoot() {
                     Text("Edit Profile", style = MaterialTheme.typography.titleLarge)
                     Button(
                         onClick = {
-                            val cleanHandle = EngineDiagnostics.sanitizeHandleSafe(editHandle)
-                            val updatedAvatar = if (usePhotoAvatar) avatar1 else null
-                            posts = posts.map {
-                                if (it.handle == currentUser.handle) it.copy(handle = cleanHandle, authorName = editName.trim().ifEmpty { currentUser.displayName })
-                                else it
-                            }
-                            currentUser = currentUser.copy(
-                                displayName = editName.trim().ifEmpty { currentUser.displayName },
-                                handle = cleanHandle,
-                                bio = editBio.trim(),
-                                avatarUrl = updatedAvatar
+                            viewModel.updateProfile(
+                                name = editName,
+                                rawHandle = editHandle,
+                                bio = editBio,
+                                avatarUrl = if (usePhotoAvatar) viewModel.defaultAvatarUrl else null
                             )
                             showEditProfileSheet = false
                         },
@@ -347,7 +258,7 @@ fun EfalAppRoot() {
         PostDetailViewerSheet(
             post = post,
             isBookmarked = savedPostIds.contains(post.id),
-            onToggleBookmark = { toggleSavePost(post.id) },
+            onToggleBookmark = { viewModel.toggleSavePost(post.id) },
             onDismiss = { viewingPost = null }
         )
     }
@@ -395,23 +306,7 @@ fun EfalAppRoot() {
                     Button(
                         onClick = {
                             if (newPostCaption.isNotBlank()) {
-                                posts = listOf(
-                                    FeedPost(
-                                        id = "p_${System.currentTimeMillis()}",
-                                        authorName = currentUser.displayName,
-                                        handle = currentUser.handle,
-                                        avatarUrl = currentUser.avatarUrl ?: avatar1,
-                                        verified = currentUser.verified,
-                                        timeAgo = "Just now",
-                                        ageSeconds = 1L,
-                                        caption = newPostCaption.trim(),
-                                        mediaUrls = listOf(img1, img2),
-                                        isVideo = false,
-                                        aspectRatio = 0.8f,
-                                        initialLikes = 1,
-                                        commentsCount = 0
-                                    )
-                                ) + posts
+                                viewModel.createPost(newPostCaption, emptyList())
                                 newPostCaption = ""
                                 showCreateSheet = false
                             }
@@ -448,8 +343,7 @@ fun EfalAppRoot() {
             confirmText = "Delete",
             cancelText = "Cancel",
             onConfirm = {
-                posts = posts.filterNot { it.id == target.id }
-                savedPostIds = savedPostIds - target.id
+                viewModel.deletePost(target.id)
                 postToDelete = null
             },
             onDismiss = { postToDelete = null }

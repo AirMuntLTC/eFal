@@ -1,19 +1,14 @@
 #include "media_pipeline.h"
-#include <algorithm>
-#include <cmath>
-#include <cstring>
+#include "simd_neon_ops.h"
 
-#if defined(__ARM_NEON) || defined(__ARM_NEON__)
-#include <arm_neon.h>
-#define EFAL_HAS_NEON 1
-#else
-#define EFAL_HAS_NEON 0
-#endif
+#include <algorithm>
+#include <cstring>
+#include <vector>
 
 namespace efal::media {
 
 bool hasNeonSupport() noexcept {
-    return EFAL_HAS_NEON == 1;
+    return simd::neonAvailable();
 }
 
 bool downsampleRgbaBilinear(
@@ -81,34 +76,9 @@ bool yuv420ToRgba(
     int width,
     int height
 ) noexcept {
-    if (!yPlane || !uPlane || !vPlane || !dstRgba || width <= 0 || height <= 0) {
-        return false;
-    }
-
-    for (int y = 0; y < height; ++y) {
-        const uint8_t* yRow = yPlane + static_cast<size_t>(y) * static_cast<size_t>(yStride);
-        const uint8_t* uRow = uPlane + static_cast<size_t>(y >> 1) * static_cast<size_t>(uvStride);
-        const uint8_t* vRow = vPlane + static_cast<size_t>(y >> 1) * static_cast<size_t>(uvStride);
-        uint8_t* outRow = dstRgba + static_cast<size_t>(y) * static_cast<size_t>(width) * 4U;
-
-        for (int x = 0; x < width; ++x) {
-            const int uvIdx = (x >> 1) * uvPixelStride;
-            const int Y = static_cast<int>(yRow[x]) - 16;
-            const int U = static_cast<int>(uRow[uvIdx]) - 128;
-            const int V = static_cast<int>(vRow[uvIdx]) - 128;
-
-            const int c = std::max(0, Y) * 298;
-            const int r = (c + 409 * V + 128) >> 8;
-            const int g = (c - 100 * U - 208 * V + 128) >> 8;
-            const int b = (c + 516 * U + 128) >> 8;
-
-            outRow[x * 4 + 0] = static_cast<uint8_t>(std::clamp(r, 0, 255));
-            outRow[x * 4 + 1] = static_cast<uint8_t>(std::clamp(g, 0, 255));
-            outRow[x * 4 + 2] = static_cast<uint8_t>(std::clamp(b, 0, 255));
-            outRow[x * 4 + 3] = 255U;
-        }
-    }
-    return true;
+    return simd::yuv420ToRgbaNeon(
+        yPlane, uPlane, vPlane, yStride, uvStride, uvPixelStride, dstRgba, width, height
+    );
 }
 
 bool computeBlurPreview(
@@ -122,20 +92,24 @@ bool computeBlurPreview(
     if (!downsampleRgbaBilinear(srcRgba, srcW, srcH, dstRgba, dstW, dstH)) {
         return false;
     }
-    // Single-pass 3x3 box blur for smooth progressive placeholder
-    for (int y = 1; y < dstH - 1; ++y) {
-        for (int x = 1; x < dstW - 1; ++x) {
-            for (int c = 0; c < 3; ++c) {
-                uint32_t sum = 0;
-                for (int ky = -1; ky <= 1; ++ky) {
-                    for (int kx = -1; kx <= 1; ++kx) {
-                        sum += dstRgba[((y + ky) * dstW + (x + kx)) * 4 + c];
-                    }
-                }
-                dstRgba[(y * dstW + x) * 4 + c] = static_cast<uint8_t>(sum / 9U);
-            }
-        }
+    if (dstW < 3 || dstH < 3) {
+        return true;
     }
+
+    const size_t bytes = static_cast<size_t>(dstW) * static_cast<size_t>(dstH) * 4U;
+    std::vector<uint8_t> blurred;
+    try {
+        blurred.resize(bytes);
+    } catch (...) {
+        // Allocation failed inside a noexcept call: keep the unblurred preview.
+        return false;
+    }
+
+    // Blur into a separate buffer. Blurring in place would read neighbours that were already overwritten.
+    if (!simd::boxBlur3x3Neon(dstRgba, blurred.data(), dstW, dstH)) {
+        return false;
+    }
+    std::memcpy(dstRgba, blurred.data(), bytes);
     return true;
 }
 

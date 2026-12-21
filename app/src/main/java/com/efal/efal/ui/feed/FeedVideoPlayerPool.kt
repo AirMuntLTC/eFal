@@ -6,6 +6,7 @@ import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -41,14 +42,27 @@ object FeedVideoCache {
     }
 }
 
+/**
+ * Two ExoPlayers ping-pong between an active slot (rendering the visible video) and a
+ * standby slot (pre-buffering the next upcoming video with playWhenReady = false).
+ * When the standby video is requested, it is promoted with no re-prepare.
+ */
 @OptIn(UnstableApi::class)
 class FeedVideoPlayerPool(context: Context) {
     private val appContext = context.applicationContext
     private val mediaSourceFactory: DefaultMediaSourceFactory
     private val players: List<ExoPlayer>
+
     private var activePostId: String? = null
-    private var activePlayerIndex = 0
     private var attachedTextureView: TextureView? = null
+    private var standbyPostId: String? = null
+    private var standbyUrl: String? = null
+
+    /**
+     * Compose state, so composables that read currentPlayer recompose when the slot swaps
+     * and move their first-frame listener to the player that is now active.
+     */
+    private var activeIndex by mutableIntStateOf(0)
 
     var isFeedMuted by mutableStateOf(true)
         private set
@@ -74,7 +88,10 @@ class FeedVideoPlayerPool(context: Context) {
     }
 
     val currentPlayer: ExoPlayer
-        get() = players[activePlayerIndex]
+        get() = players[activeIndex]
+
+    private val standbyPlayer: ExoPlayer
+        get() = players[1 - activeIndex]
 
     fun toggleGlobalMute() {
         isFeedMuted = !isFeedMuted
@@ -88,18 +105,43 @@ class FeedVideoPlayerPool(context: Context) {
             return
         }
 
-        // Detach previous surface safely
-        currentPlayer.pause()
-        currentPlayer.clearVideoTextureView(attachedTextureView)
+        val outgoing = currentPlayer
+        outgoing.pause()
+        outgoing.clearVideoTextureView(attachedTextureView)
+
+        val target: ExoPlayer
+        if (standbyPostId == postId && standbyUrl == videoUrl) {
+            // The standby player already holds this video: promote it and retire the outgoing one.
+            activeIndex = 1 - activeIndex
+            target = currentPlayer
+            outgoing.stop()
+            outgoing.clearMediaItems()
+            standbyPostId = null
+            standbyUrl = null
+        } else {
+            target = outgoing
+            target.setMediaItem(MediaItem.fromUri(videoUrl))
+            target.prepare()
+        }
 
         activePostId = postId
         attachedTextureView = textureView
-        val player = currentPlayer
-        player.volume = if (isFeedMuted) 0f else 1f
-        player.setVideoTextureView(textureView)
-        player.setMediaItem(MediaItem.fromUri(videoUrl))
-        player.prepare()
-        player.playWhenReady = true
+        target.volume = if (isFeedMuted) 0f else 1f
+        target.setVideoTextureView(textureView)
+        target.playWhenReady = true
+    }
+
+    /** Pre-buffers the next upcoming video on the standby player. Never starts playback. */
+    fun prebufferNext(postId: String, videoUrl: String) {
+        if (postId == activePostId) return
+        if (standbyPostId == postId && standbyUrl == videoUrl) return
+
+        val standby = standbyPlayer
+        standby.playWhenReady = false
+        standby.setMediaItem(MediaItem.fromUri(videoUrl))
+        standby.prepare()
+        standbyPostId = postId
+        standbyUrl = videoUrl
     }
 
     fun detach(postId: String, textureView: TextureView) {
@@ -130,6 +172,8 @@ class FeedVideoPlayerPool(context: Context) {
         }
         attachedTextureView = null
         activePostId = null
+        standbyPostId = null
+        standbyUrl = null
     }
 }
 

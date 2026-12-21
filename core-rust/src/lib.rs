@@ -1,12 +1,16 @@
 mod cursor;
+mod feed_index;
 mod ranking;
 mod rate_limiter;
 
-use jni::objects::{JBooleanArray, JClass, JDoubleArray, JLongArray, JString};
-use jni::sys::{jboolean, jdouble, jint, jlong, jstring, JNI_FALSE, JNI_TRUE};
+use jni::objects::{JBooleanArray, JClass, JDoubleArray, JLongArray, JObject, JObjectArray, JString};
+use jni::sys::{jboolean, jdouble, jint, jlong, jobjectArray, jsize, jstring, JNI_FALSE, JNI_TRUE};
 use jni::JNIEnv;
 use sha2::{Digest, Sha256};
 use std::panic::{catch_unwind, AssertUnwindSafe};
+
+/// Caps one JNI batch so local references stay under the JVM's per-call limit.
+const FEED_BATCH_LIMIT: usize = 200;
 
 fn to_jstring(env: &JNIEnv, value: &str) -> jstring {
     match env.new_string(value) {
@@ -17,6 +21,16 @@ fn to_jstring(env: &JNIEnv, value: &str) -> jstring {
 
 fn read_jstring(env: &mut JNIEnv, s: &JString) -> String {
     env.get_string(s).map(String::from).unwrap_or_default()
+}
+
+fn read_string_array(env: &mut JNIEnv, arr: &JObjectArray, n: usize) -> Option<Vec<String>> {
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let obj = env.get_object_array_element(arr, i as jsize).ok()?;
+        let js = JString::from(obj);
+        out.push(env.get_string(&js).map(String::from).ok()?);
+    }
+    Some(out)
 }
 
 fn compact(value: f64, suffix: &str) -> String {
@@ -100,7 +114,7 @@ pub extern "system" fn Java_com_efal_core_bridge_EfalNativeBridge_computeRustRan
 }
 
 /// Scores a whole feed page in one JNI crossing.
-/// All input arrays must be at least as long as `out`; otherwise nothing is written.
+/// Every input array must be at least as long as `out`; otherwise nothing is written.
 #[no_mangle]
 pub extern "system" fn Java_com_efal_core_bridge_EfalNativeBridge_computeRustRankScoresBatch(
     mut env: JNIEnv,
@@ -153,6 +167,96 @@ pub extern "system" fn Java_com_efal_core_bridge_EfalNativeBridge_computeRustRan
         }
         let _ = env.set_double_array_region(&out, 0, &result);
     }));
+}
+
+/// Upserts feed metadata for a batch of posts (at most FEED_BATCH_LIMIT per call).
+#[no_mangle]
+pub extern "system" fn Java_com_efal_core_bridge_EfalNativeBridge_nativeUpsertFeedMetadata(
+    mut env: JNIEnv,
+    _class: JClass,
+    ids: JObjectArray,
+    authors: JObjectArray,
+    timestamps: JLongArray,
+    likes: JLongArray,
+    comments: JLongArray,
+    shares: JLongArray,
+) {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        let n = match env.get_array_length(&ids) {
+            Ok(v) => v.max(0) as usize,
+            Err(_) => return,
+        };
+        if n == 0 || n > FEED_BATCH_LIMIT {
+            return;
+        }
+        let Some(id_list) = read_string_array(&mut env, &ids, n) else { return };
+        let Some(author_list) = read_string_array(&mut env, &authors, n) else { return };
+
+        let mut ts = vec![0i64; n];
+        let mut lk = vec![0i64; n];
+        let mut cm = vec![0i64; n];
+        let mut sh = vec![0i64; n];
+        if env.get_long_array_region(&timestamps, 0, &mut ts).is_err() { return; }
+        if env.get_long_array_region(&likes, 0, &mut lk).is_err() { return; }
+        if env.get_long_array_region(&comments, 0, &mut cm).is_err() { return; }
+        if env.get_long_array_region(&shares, 0, &mut sh).is_err() { return; }
+
+        let index = feed_index::index();
+        for i in 0..n {
+            index.upsert(&id_list[i], &author_list[i], ts[i], lk[i], cm[i], sh[i]);
+        }
+    }));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_efal_core_bridge_EfalNativeBridge_nativeMarkFeedSeen(
+    mut env: JNIEnv,
+    _class: JClass,
+    post_id: JString,
+) {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        let id = read_jstring(&mut env, &post_id);
+        feed_index::index().mark_seen(&id);
+    }));
+}
+
+/// Returns the subset of `candidateIds` that the seen set does not contain.
+/// Inputs longer than FEED_BATCH_LIMIT return an empty array.
+#[no_mangle]
+pub extern "system" fn Java_com_efal_core_bridge_EfalNativeBridge_nativeFilterUnseenIds(
+    mut env: JNIEnv,
+    _class: JClass,
+    candidates: JObjectArray,
+) -> jobjectArray {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let n = match env.get_array_length(&candidates) {
+            Ok(v) => v.max(0) as usize,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        if n > FEED_BATCH_LIMIT {
+            return std::ptr::null_mut();
+        }
+        let Some(ids) = read_string_array(&mut env, &candidates, n) else {
+            return std::ptr::null_mut();
+        };
+        let unseen = feed_index::index().filter_unseen(&ids);
+
+        let out = match env.new_object_array(unseen.len() as jsize, "java/lang/String", JObject::null()) {
+            Ok(arr) => arr,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        for (slot, idx) in unseen.iter().enumerate() {
+            let js = match env.new_string(&ids[*idx]) {
+                Ok(s) => s,
+                Err(_) => return std::ptr::null_mut(),
+            };
+            if env.set_object_array_element(&out, slot as jsize, &js).is_err() {
+                return std::ptr::null_mut();
+            }
+        }
+        out.into_raw()
+    }));
+    result.unwrap_or(std::ptr::null_mut())
 }
 
 #[no_mangle]
@@ -211,7 +315,7 @@ pub extern "system" fn Java_com_efal_core_bridge_EfalNativeBridge_getRustEngineV
     _class: JClass,
 ) -> jstring {
     let result = catch_unwind(AssertUnwindSafe(|| {
-        to_jstring(&env, "eFal Rust Core 3.1 (HMAC cursors, batch ranking)")
+        to_jstring(&env, "eFal Rust Core 3.2 (HMAC cursors, batch ranking, feed index)")
     }));
     result.unwrap_or(std::ptr::null_mut())
 }
