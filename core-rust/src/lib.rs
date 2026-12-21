@@ -2,11 +2,10 @@ mod cursor;
 mod ranking;
 mod rate_limiter;
 
-use jni::objects::{JClass, JString};
+use jni::objects::{JBooleanArray, JClass, JDoubleArray, JLongArray, JString};
 use jni::sys::{jboolean, jdouble, jint, jlong, jstring, JNI_FALSE, JNI_TRUE};
 use jni::JNIEnv;
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
+use sha2::{Digest, Sha256};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 fn to_jstring(env: &JNIEnv, value: &str) -> jstring {
@@ -14,6 +13,16 @@ fn to_jstring(env: &JNIEnv, value: &str) -> jstring {
         Ok(s) => s.into_raw(),
         Err(_) => std::ptr::null_mut(),
     }
+}
+
+fn read_jstring(env: &mut JNIEnv, s: &JString) -> String {
+    env.get_string(s).map(String::from).unwrap_or_default()
+}
+
+fn compact(value: f64, suffix: &str) -> String {
+    let raw = format!("{:.1}", value);
+    let trimmed = raw.strip_suffix(".0").unwrap_or(raw.as_str());
+    format!("{}{}", trimmed, suffix)
 }
 
 #[no_mangle]
@@ -24,10 +33,7 @@ pub extern "system" fn Java_com_efal_core_bridge_EfalNativeBridge_encodePaginati
     post_id: JString,
 ) -> jstring {
     let result = catch_unwind(AssertUnwindSafe(|| {
-        let id_str: String = env
-            .get_string(&post_id)
-            .map(|s| s.into())
-            .unwrap_or_else(|_| String::from("0"));
+        let id_str = read_jstring(&mut env, &post_id);
         let token = cursor::encode_pagination_cursor(timestamp, &id_str);
         to_jstring(&env, &token)
     }));
@@ -41,10 +47,7 @@ pub extern "system" fn Java_com_efal_core_bridge_EfalNativeBridge_verifyPaginati
     cursor_token: JString,
 ) -> jboolean {
     let result = catch_unwind(AssertUnwindSafe(|| {
-        let raw: String = match env.get_string(&cursor_token) {
-            Ok(s) => s.into(),
-            Err(_) => return JNI_FALSE,
-        };
+        let raw = read_jstring(&mut env, &cursor_token);
         if cursor::decode_and_verify_cursor(&raw).is_some() {
             JNI_TRUE
         } else {
@@ -61,10 +64,7 @@ pub extern "system" fn Java_com_efal_core_bridge_EfalNativeBridge_decodeCursorPo
     cursor_token: JString,
 ) -> jstring {
     let result = catch_unwind(AssertUnwindSafe(|| {
-        let raw: String = match env.get_string(&cursor_token) {
-            Ok(s) => s.into(),
-            Err(_) => return to_jstring(&env, ""),
-        };
+        let raw = read_jstring(&mut env, &cursor_token);
         match cursor::decode_and_verify_cursor(&raw) {
             Some((_ts, post_id)) => to_jstring(&env, &post_id),
             None => to_jstring(&env, ""),
@@ -99,6 +99,62 @@ pub extern "system" fn Java_com_efal_core_bridge_EfalNativeBridge_computeRustRan
     result.unwrap_or(0.0)
 }
 
+/// Scores a whole feed page in one JNI crossing.
+/// All input arrays must be at least as long as `out`; otherwise nothing is written.
+#[no_mangle]
+pub extern "system" fn Java_com_efal_core_bridge_EfalNativeBridge_computeRustRankScoresBatch(
+    mut env: JNIEnv,
+    _class: JClass,
+    likes: JLongArray,
+    comments: JLongArray,
+    shares: JLongArray,
+    watch_ratio: JDoubleArray,
+    verified: JBooleanArray,
+    age_seconds: JLongArray,
+    affinity: JDoubleArray,
+    out: JDoubleArray,
+) {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        let n = match env.get_array_length(&out) {
+            Ok(v) => v.max(0) as usize,
+            Err(_) => return,
+        };
+        if n == 0 {
+            return;
+        }
+
+        let mut l = vec![0i64; n];
+        let mut c = vec![0i64; n];
+        let mut s = vec![0i64; n];
+        let mut w = vec![0f64; n];
+        let mut v = vec![0u8; n];
+        let mut a = vec![0i64; n];
+        let mut f = vec![0f64; n];
+
+        if env.get_long_array_region(&likes, 0, &mut l).is_err() { return; }
+        if env.get_long_array_region(&comments, 0, &mut c).is_err() { return; }
+        if env.get_long_array_region(&shares, 0, &mut s).is_err() { return; }
+        if env.get_double_array_region(&watch_ratio, 0, &mut w).is_err() { return; }
+        if env.get_boolean_array_region(&verified, 0, &mut v).is_err() { return; }
+        if env.get_long_array_region(&age_seconds, 0, &mut a).is_err() { return; }
+        if env.get_double_array_region(&affinity, 0, &mut f).is_err() { return; }
+
+        let mut result = vec![0f64; n];
+        for i in 0..n {
+            result[i] = ranking::compute_post_rank_score(
+                l[i],
+                c[i],
+                s[i],
+                w[i],
+                v[i] != 0,
+                a[i],
+                f[i],
+            );
+        }
+        let _ = env.set_double_array_region(&out, 0, &result);
+    }));
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_efal_core_bridge_EfalNativeBridge_computeContentFingerprint(
     mut env: JNIEnv,
@@ -106,17 +162,10 @@ pub extern "system" fn Java_com_efal_core_bridge_EfalNativeBridge_computeContent
     payload: JString,
 ) -> jstring {
     let result = catch_unwind(AssertUnwindSafe(|| {
-        let text: String = env
-            .get_string(&payload)
-            .map(|s| s.into())
-            .unwrap_or_default();
-        let mut h1 = DefaultHasher::new();
-        text.hash(&mut h1);
-        let mut h2 = DefaultHasher::new();
-        0x9e3779b97f4a7c15u64.hash(&mut h2);
-        text.hash(&mut h2);
-        let fp = format!("{:016x}{:016x}", h1.finish(), h2.finish());
-        to_jstring(&env, &fp)
+        let text = read_jstring(&mut env, &payload);
+        let digest = Sha256::digest(text.as_bytes());
+        let hex: String = digest.iter().map(|b| format!("{:02x}", b)).collect();
+        to_jstring(&env, &hex)
     }));
     result.unwrap_or(std::ptr::null_mut())
 }
@@ -162,7 +211,7 @@ pub extern "system" fn Java_com_efal_core_bridge_EfalNativeBridge_getRustEngineV
     _class: JClass,
 ) -> jstring {
     let result = catch_unwind(AssertUnwindSafe(|| {
-        to_jstring(&env, "eFal Rust Panic-Safe Ranker, Cursor & RateLimiter 3.0")
+        to_jstring(&env, "eFal Rust Core 3.1 (HMAC cursors, batch ranking)")
     }));
     result.unwrap_or(std::ptr::null_mut())
 }
@@ -174,10 +223,7 @@ pub extern "system" fn Java_com_efal_core_bridge_EfalNativeBridge_sanitizeProfil
     raw_handle: JString,
 ) -> jstring {
     let result = catch_unwind(AssertUnwindSafe(|| {
-        let input: String = env
-            .get_string(&raw_handle)
-            .map(|s| s.into())
-            .unwrap_or_default();
+        let input = read_jstring(&mut env, &raw_handle);
         let cleaned: String = input
             .trim()
             .trim_start_matches('@')
@@ -205,11 +251,9 @@ pub extern "system" fn Java_com_efal_core_bridge_EfalNativeBridge_formatCompactC
     let result = catch_unwind(AssertUnwindSafe(|| {
         let safe = count.max(0);
         let formatted = if safe >= 1_000_000 {
-            format!("{:.1}M", (safe as f64) / 1_000_000.0)
-        } else if safe >= 10_000 {
-            format!("{:.1}K", (safe as f64) / 1_000.0)
+            compact(safe as f64 / 1_000_000.0, "M")
         } else if safe >= 1_000 {
-            format!("{:.1}K", (safe as f64) / 1_000.0)
+            compact(safe as f64 / 1_000.0, "K")
         } else {
             safe.to_string()
         };

@@ -1,18 +1,38 @@
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
+use hmac::{Hmac, Mac};
+use sha2::Sha256;
 
-const KEY_A: u64 = 0x517cc1b727220a95;
-const KEY_B: u64 = 0x9e3779b97f4a7c15;
+type HmacSha256 = Hmac<Sha256>;
+
+// Replace this with your own long random string, then rebuild.
+// Anything shipped inside an APK can be extracted, so treat this as
+// integrity protection, not a secret vault.
+const CURSOR_KEY: &[u8] = b"CHANGE-ME-to-a-long-random-efal-cursor-secret-2026";
 const B64_ALPHABET: &[u8; 64] =
     b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
-fn keyed_mac(timestamp_ms: i64, post_id: &str) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    KEY_A.hash(&mut hasher);
-    timestamp_ms.hash(&mut hasher);
-    post_id.hash(&mut hasher);
-    KEY_B.hash(&mut hasher);
-    hasher.finish()
+fn new_mac(timestamp_ms: i64, post_id: &str) -> Option<HmacSha256> {
+    let mut mac = HmacSha256::new_from_slice(CURSOR_KEY).ok()?;
+    mac.update(timestamp_ms.to_string().as_bytes());
+    mac.update(b"|");
+    mac.update(post_id.as_bytes());
+    Some(mac)
+}
+
+fn hex_encode(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{:02x}", b)).collect()
+}
+
+fn hex_decode(s: &str) -> Option<Vec<u8>> {
+    s.as_bytes()
+        .chunks(2)
+        .map(|pair| {
+            if pair.len() != 2 {
+                return None;
+            }
+            let text = std::str::from_utf8(pair).ok()?;
+            u8::from_str_radix(text, 16).ok()
+        })
+        .collect()
 }
 
 fn base64url_encode(input: &[u8]) -> String {
@@ -51,7 +71,7 @@ fn base64url_decode(input: &str) -> Option<Vec<u8>> {
             _ => return None,
         } as u32;
 
-        acc = (acc << 6) | val;
+        acc = ((acc << 6) | val) & 0x00FF_FFFF;
         bits += 6;
         if bits >= 8 {
             bits -= 8;
@@ -63,8 +83,11 @@ fn base64url_decode(input: &str) -> Option<Vec<u8>> {
 
 pub fn encode_pagination_cursor(timestamp_ms: i64, post_id: &str) -> String {
     let sanitized_id: String = post_id.chars().filter(|&c| c != '|').take(96).collect();
-    let mac = keyed_mac(timestamp_ms, &sanitized_id);
-    let raw = format!("v2|{}|{}|{:016x}", timestamp_ms, sanitized_id, mac);
+    let Some(mac) = new_mac(timestamp_ms, &sanitized_id) else {
+        return String::new();
+    };
+    let tag = hex_encode(&mac.finalize().into_bytes());
+    let raw = format!("v2|{}|{}|{}", timestamp_ms, sanitized_id, tag);
     base64url_encode(raw.as_bytes())
 }
 
@@ -77,10 +100,8 @@ pub fn decode_and_verify_cursor(cursor_token: &str) -> Option<(i64, String)> {
     }
     let ts: i64 = parts[1].parse().ok()?;
     let post_id = parts[2];
-    let expected_mac = format!("{:016x}", keyed_mac(ts, post_id));
-    if expected_mac == parts[3] {
-        Some((ts, post_id.to_string()))
-    } else {
-        None
-    }
+    let expected_tag = hex_decode(parts[3])?;
+    let mac = new_mac(ts, post_id)?;
+    mac.verify_slice(&expected_tag).ok()?;
+    Some((ts, post_id.to_string()))
 }

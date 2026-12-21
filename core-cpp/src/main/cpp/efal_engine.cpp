@@ -67,9 +67,9 @@ Java_com_efal_core_bridge_EfalNativeBridge_computeAdvancedFeedScore(
     const double baseEngagement = static_cast<double>(likes)
                                 + (static_cast<double>(comments) * 3.2)
                                 + (static_cast<double>(shares) * 4.5);
-    const double watchMultiplier = 1.0 + (clampedWatch * 0.65);
+    const double watchMultiplier = 1.0 + (clampedWatch * 0.70);
     const double verifiedBoost = (isVerified == JNI_TRUE) ? 1.15 : 1.0;
-    const double hours = std::max(0.5, static_cast<double>(ageSeconds) / 3600.0);
+    const double hours = std::max(0.0, static_cast<double>(ageSeconds) / 3600.0);
     return (baseEngagement * watchMultiplier * verifiedBoost) / std::pow(hours + 1.0, 1.45);
 }
 

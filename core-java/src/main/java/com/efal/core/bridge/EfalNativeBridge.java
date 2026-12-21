@@ -84,6 +84,17 @@ public final class EfalNativeBridge {
             long ageSeconds,
             double affinityWeight
     );
+    /** Scores every index of {@code out} in one call. All arrays must be the same length. */
+    public static native void computeRustRankScoresBatch(
+            long[] likes,
+            long[] comments,
+            long[] shares,
+            double[] watchRatio,
+            boolean[] verified,
+            long[] ageSeconds,
+            double[] affinity,
+            double[] out
+    );
     public static native String computeContentFingerprint(String payload);
     public static native boolean validateActionBurst(long lastActionMs, long nowMs, long minIntervalMs);
     public static native boolean checkRateLimit(int actionType, long nowMs);
