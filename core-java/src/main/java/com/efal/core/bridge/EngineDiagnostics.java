@@ -52,6 +52,30 @@ public final class EngineDiagnostics {
         return "v2|" + now + "|" + postId + "|fallback";
     }
 
+    public static String formatCountSafe(long count) {
+        if (EfalNativeBridge.isRustReady()) {
+            String res = EfalNativeBridge.formatCompactCountNative(count);
+            if (res != null && !res.isEmpty()) return res;
+        }
+        return String.valueOf(Math.max(0L, count));
+    }
+
+    public static String sanitizeHandleSafe(String rawHandle) {
+        if (EfalNativeBridge.isRustReady()) {
+            String res = EfalNativeBridge.sanitizeProfileHandle(rawHandle);
+            if (res != null && !res.isEmpty()) return res;
+        }
+        String cleaned = rawHandle == null ? "" : rawHandle.trim().replace("@", "");
+        return cleaned.isEmpty() ? "@efal_user" : "@" + cleaned.toLowerCase();
+    }
+
+    public static int computeGridTilePxSafe(int screenWidthPx, int columns, int gapPx) {
+        if (EfalNativeBridge.isCppReady()) {
+            return EfalNativeBridge.computeProfileGridTilePx(screenWidthPx, columns, gapPx);
+        }
+        return Math.max(1, (screenWidthPx - (columns - 1) * gapPx) / Math.max(1, columns));
+    }
+
     public static ByteBuffer downsampleFrameZeroCopy(
             ByteBuffer srcRgba,
             int srcW,

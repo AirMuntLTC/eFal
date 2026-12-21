@@ -19,7 +19,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -43,6 +42,8 @@ import com.efal.efal.ui.theme.EfalColors
 fun FeedScreen(
     posts: List<FeedPost>,
     stories: List<StoryItem>,
+    savedPostIds: Set<String>,
+    onToggleSavePost: (String) -> Unit,
     onSharePost: (FeedPost) -> Unit,
     onMoreOptionsClick: (FeedPost) -> Unit,
     modifier: Modifier = Modifier
@@ -85,7 +86,7 @@ fun FeedScreen(
                 if (fraction >= 0.50f && EfalNativeBridge.isCppReady()) {
                     EfalNativeBridge.markPostSeen(post.id)
                 }
-                if (post.isVideo && fraction >= 0.60f && fraction > bestFraction) {
+                if (post.isVideo && fraction >= 0.55f && fraction > bestFraction) {
                     bestFraction = fraction
                     bestId = post.id
                 }
@@ -99,7 +100,7 @@ fun FeedScreen(
         modifier = modifier
             .fillMaxSize()
             .background(EfalColors.PrimaryBackground),
-        contentPadding = PaddingValues(bottom = 100.dp)
+        contentPadding = PaddingValues(bottom = 92.dp)
     ) {
         item(key = "stories_tray") {
             StoriesTray(stories = stories)
@@ -109,8 +110,10 @@ fun FeedScreen(
         items(rankedPosts, key = { it.id }) { post ->
             InstagramFeedPostItem(
                 post = post,
+                isBookmarked = savedPostIds.contains(post.id),
                 isVideoVisible = post.isVideo && post.id == activeVideoPostId,
                 playerPool = playerPool,
+                onToggleBookmark = { onToggleSavePost(post.id) },
                 onShareClick = {
                     EngineDiagnostics.createVerifiedCursor(post.id)
                     onSharePost(post)
@@ -177,13 +180,14 @@ private fun StoriesTray(stories: List<StoryItem>) {
 @Composable
 private fun InstagramFeedPostItem(
     post: FeedPost,
+    isBookmarked: Boolean,
     isVideoVisible: Boolean,
     playerPool: com.efal.efal.ui.feed.FeedVideoPlayerPool,
+    onToggleBookmark: () -> Unit,
     onShareClick: () -> Unit,
     onMoreClick: () -> Unit
 ) {
     var liked by remember(post.id) { mutableStateOf(false) }
-    var bookmarked by remember(post.id) { mutableStateOf(false) }
     var lastLikeMs by remember(post.id) { mutableLongStateOf(0L) }
     val likeCount = if (liked) post.initialLikes + 1 else post.initialLikes
     val pagerState = rememberPagerState(pageCount = { maxOf(1, post.mediaUrls.size) })
@@ -278,27 +282,44 @@ private fun InstagramFeedPostItem(
         ) {
             Row(
                 modifier = Modifier.align(Alignment.CenterStart),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    painter = painterResource(if (liked) R.drawable.ic_heart_filled else R.drawable.ic_heart_outline),
-                    contentDescription = stringResource(R.string.action_like),
-                    tint = Color.Unspecified,
-                    modifier = Modifier
-                        .size(24.dp)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = { toggleLikeSafe(null) }
-                        )
-                )
-                Icon(
-                    painter = painterResource(R.drawable.ic_comment),
-                    contentDescription = stringResource(R.string.action_comment),
-                    tint = EfalColors.PrimaryText,
-                    modifier = Modifier.size(24.dp)
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { toggleLikeSafe(null) }
+                    )
+                ) {
+                    Icon(
+                        painter = painterResource(if (liked) R.drawable.ic_heart_filled else R.drawable.ic_heart_outline),
+                        contentDescription = stringResource(R.string.action_like),
+                        tint = Color.Unspecified,
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = likeCount.toString(),
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_comment),
+                        contentDescription = stringResource(R.string.action_comment),
+                        tint = EfalColors.PrimaryText,
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = post.commentsCount.toString(),
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                }
+
                 Icon(
                     painter = painterResource(R.drawable.ic_share),
                     contentDescription = stringResource(R.string.action_share),
@@ -319,7 +340,7 @@ private fun InstagramFeedPostItem(
 
             Icon(
                 painter = painterResource(
-                    if (bookmarked) R.drawable.ic_bookmark_filled else R.drawable.ic_bookmark_outline
+                    if (isBookmarked) R.drawable.ic_bookmark_filled else R.drawable.ic_bookmark_outline
                 ),
                 contentDescription = null,
                 tint = EfalColors.PrimaryText,
@@ -329,29 +350,23 @@ private fun InstagramFeedPostItem(
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = { bookmarked = !bookmarked }
+                        onClick = onToggleBookmark
                     )
             )
         }
 
-        Column(modifier = Modifier.padding(horizontal = 12.dp)) {
+        if (post.caption.isNotBlank()) {
             Text(
-                text = pluralStringResource(R.plurals.likes_count, likeCount, likeCount),
-                style = MaterialTheme.typography.titleMedium
+                text = buildAnnotatedString {
+                    withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = EfalColors.PrimaryText)) {
+                        append(post.handle.removePrefix("@"))
+                        append(" ")
+                    }
+                    append(post.caption)
+                },
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.padding(horizontal = 12.dp)
             )
-            if (post.caption.isNotBlank()) {
-                Spacer(modifier = Modifier.height(3.dp))
-                Text(
-                    text = buildAnnotatedString {
-                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = EfalColors.PrimaryText)) {
-                            append(post.handle.removePrefix("@"))
-                            append(" ")
-                        }
-                        append(post.caption)
-                    },
-                    style = MaterialTheme.typography.bodyLarge
-                )
-            }
         }
     }
 }

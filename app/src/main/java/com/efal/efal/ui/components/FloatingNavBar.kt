@@ -29,14 +29,15 @@ import com.efal.efal.ui.theme.EfalColors
 @Composable
 fun FloatingNavigationCapsule(
     selectedTab: EfalTab,
+    userAvatarUrl: String?,
     hasUnreadInbox: Boolean,
     onTabSelected: (EfalTab) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
         modifier = modifier
-            .navigationBarsPadding()
-            .padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 4.dp)
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 6.dp)
             .height(56.dp)
             .fillMaxWidth(),
         shape = RoundedCornerShape(28.dp),
@@ -76,12 +77,25 @@ fun FloatingNavigationCapsule(
                 showDot = hasUnreadInbox,
                 onClick = { onTabSelected(EfalTab.INBOX) }
             )
-            NavCapsuleButton(
-                selected = selectedTab == EfalTab.PROFILE,
-                iconRes = if (selectedTab == EfalTab.PROFILE) R.drawable.ic_profile_filled else R.drawable.ic_profile_outline,
-                contentDesc = "Profile",
-                onClick = { onTabSelected(EfalTab.PROFILE) }
-            )
+
+            // User Profile Circle Avatar (renders circular placeholder if no photo uploaded yet)
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { onTabSelected(EfalTab.PROFILE) }
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                UserAvatarCircle(
+                    avatarUrl = userAvatarUrl,
+                    size = 26.dp,
+                    isSelected = selectedTab == EfalTab.PROFILE
+                )
+            }
         }
     }
 }

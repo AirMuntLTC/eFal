@@ -46,6 +46,8 @@ public final class EfalNativeBridge {
     );
     public static native float clampMediaAspectRatio(int widthPx, int heightPx);
     public static native int computeOptimalDecodeHeight(int targetWidthPx, float clampedAspectRatio);
+    public static native int computeProfileGridTilePx(int screenWidthPx, int columns, int gapPx);
+    public static native int computeProfileEngagementRateBps(long totalLikes, long totalComments, long followersCount);
     public static native void markPostSeen(String postId);
     public static native boolean hasSeenPost(String postId);
     public static native void clearSeenHistory();
@@ -85,5 +87,7 @@ public final class EfalNativeBridge {
     public static native String computeContentFingerprint(String payload);
     public static native boolean validateActionBurst(long lastActionMs, long nowMs, long minIntervalMs);
     public static native boolean checkRateLimit(int actionType, long nowMs);
+    public static native String sanitizeProfileHandle(String rawHandle);
+    public static native String formatCompactCountNative(long count);
     public static native String getRustEngineVersion();
 }

@@ -166,3 +166,54 @@ pub extern "system" fn Java_com_efal_core_bridge_EfalNativeBridge_getRustEngineV
     }));
     result.unwrap_or(std::ptr::null_mut())
 }
+
+#[no_mangle]
+pub extern "system" fn Java_com_efal_core_bridge_EfalNativeBridge_sanitizeProfileHandle(
+    mut env: JNIEnv,
+    _class: JClass,
+    raw_handle: JString,
+) -> jstring {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let input: String = env
+            .get_string(&raw_handle)
+            .map(|s| s.into())
+            .unwrap_or_default();
+        let cleaned: String = input
+            .trim()
+            .trim_start_matches('@')
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '.')
+            .take(30)
+            .collect::<String>()
+            .to_lowercase();
+        let final_handle = if cleaned.is_empty() {
+            String::from("@efal_user")
+        } else {
+            format!("@{}", cleaned)
+        };
+        to_jstring(&env, &final_handle)
+    }));
+    result.unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_efal_core_bridge_EfalNativeBridge_formatCompactCountNative(
+    env: JNIEnv,
+    _class: JClass,
+    count: jlong,
+) -> jstring {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let safe = count.max(0);
+        let formatted = if safe >= 1_000_000 {
+            format!("{:.1}M", (safe as f64) / 1_000_000.0)
+        } else if safe >= 10_000 {
+            format!("{:.1}K", (safe as f64) / 1_000.0)
+        } else if safe >= 1_000 {
+            format!("{:.1}K", (safe as f64) / 1_000.0)
+        } else {
+            safe.to_string()
+        };
+        to_jstring(&env, &formatted)
+    }));
+    result.unwrap_or(std::ptr::null_mut())
+}

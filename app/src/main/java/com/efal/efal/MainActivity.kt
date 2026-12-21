@@ -1,6 +1,8 @@
 package com.efal.efal
 
+import android.graphics.Color as AndroidColor
 import android.os.Bundle
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
@@ -20,13 +22,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
 import com.efal.core.bridge.EfalNativeBridge
+import com.efal.core.bridge.EngineDiagnostics
 import com.efal.efal.data.model.EfalTab
 import com.efal.efal.data.model.FeedPost
 import com.efal.efal.data.model.StoryItem
+import com.efal.efal.data.model.UserProfile
 import com.efal.efal.ui.components.EfalBottomSheet
 import com.efal.efal.ui.components.EfalConfirmationDialog
 import com.efal.efal.ui.components.FloatingNavigationCapsule
 import com.efal.efal.ui.screens.FeedScreen
+import com.efal.efal.ui.screens.PostDetailViewerSheet
+import com.efal.efal.ui.screens.ProfileScreen
 import com.efal.efal.ui.theme.EfalColors
 import com.efal.efal.ui.theme.EfalTheme
 
@@ -46,7 +52,10 @@ val SupportedLocales = listOf(
 class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(AndroidColor.WHITE, AndroidColor.WHITE),
+            navigationBarStyle = SystemBarStyle.light(AndroidColor.WHITE, AndroidColor.WHITE)
+        )
         setContent {
             EfalTheme {
                 EfalAppRoot()
@@ -61,10 +70,11 @@ fun EfalAppRoot() {
     var selectedTab by remember { mutableStateOf(EfalTab.HOME) }
     var showLanguageSheet by remember { mutableStateOf(false) }
     var showCreateSheet by remember { mutableStateOf(false) }
+    var showEditProfileSheet by remember { mutableStateOf(false) }
+    var viewingPost by remember { mutableStateOf<FeedPost?>(null) }
     var postToDelete by remember { mutableStateOf<FeedPost?>(null) }
     var newPostCaption by remember { mutableStateOf("") }
 
-    // Base64-decoded sample media URLs so browser never alters them
     val vidUrl = remember {
         String(android.util.Base64.decode("aHR0cHM6Ly9jb21tb25kYXRhc3RvcmUuZ29vZ2xlYXBpcy5jb20vZ3R2LXZpZGVvcy1idWNrZXQvc2FtcGxlL0ZvckJpZ2dlckJsYXplcy5tcDQ=", 0))
     }
@@ -82,6 +92,22 @@ fun EfalAppRoot() {
     }
     val avatar2 = remember {
         String(android.util.Base64.decode("aHR0cHM6Ly9waWNzdW0ucGhvdG9zL3NlZWQvYXZhdGFyMi8yMDAvMjAw", 0))
+    }
+
+    // Current user starts with null avatarUrl so the circular profile placeholder shows until updated
+    var currentUser by remember {
+        mutableStateOf(
+            UserProfile(
+                id = "u_current",
+                displayName = "eFal Creator",
+                handle = "@creator",
+                bio = "Building on eFal Polyglot Engine (Rust + C++20 + Java JNI)",
+                avatarUrl = null,
+                verified = true,
+                followersCount = 1240L,
+                followingCount = 185L
+            )
+        )
     }
 
     val stories = remember {
@@ -125,75 +151,205 @@ fun EfalAppRoot() {
                     aspectRatio = 1.45f,
                     initialLikes = 619,
                     commentsCount = 54
+                ),
+                FeedPost(
+                    id = "p3",
+                    authorName = currentUser.displayName,
+                    handle = currentUser.handle,
+                    avatarUrl = avatar1,
+                    verified = true,
+                    timeAgo = "4h",
+                    ageSeconds = 14400L,
+                    caption = "First post on my eFal profile grid!",
+                    mediaUrls = listOf(img3, img1),
+                    isVideo = false,
+                    aspectRatio = 0.8f,
+                    initialLikes = 94,
+                    commentsCount = 12
                 )
             )
         )
     }
 
-    Scaffold(
-        containerColor = EfalColors.PrimaryBackground,
-        topBar = {
-            Column(modifier = Modifier.background(EfalColors.PrimaryBackground)) {
-                TopAppBar(
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = EfalColors.PrimaryBackground,
-                        titleContentColor = EfalColors.PrimaryText
-                    ),
-                    title = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = stringResource(R.string.app_name),
-                                style = MaterialTheme.typography.titleLarge
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Icon(
-                                painter = painterResource(R.drawable.ic_verified),
-                                contentDescription = null,
-                                tint = Color.Unspecified,
-                                modifier = Modifier.size(16.dp)
-                            )
+    var savedPostIds by remember { mutableStateOf(setOf("p2")) }
+
+    val toggleSavePost: (String) -> Unit = { postId ->
+        savedPostIds = if (savedPostIds.contains(postId)) {
+            savedPostIds - postId
+        } else {
+            savedPostIds + postId
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(EfalColors.PrimaryBackground)
+    ) {
+        if (selectedTab == EfalTab.PROFILE) {
+            ProfileScreen(
+                profile = currentUser,
+                userPosts = posts.filter { it.handle == currentUser.handle },
+                savedPosts = posts.filter { savedPostIds.contains(it.id) },
+                onEditProfileClick = { showEditProfileSheet = true },
+                onTileClick = { post -> viewingPost = post },
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Scaffold(
+                containerColor = EfalColors.PrimaryBackground,
+                contentWindowInsets = WindowInsets.statusBars,
+                topBar = {
+                    Column(modifier = Modifier.background(EfalColors.PrimaryBackground)) {
+                        TopAppBar(
+                            colors = TopAppBarDefaults.topAppBarColors(
+                                containerColor = EfalColors.PrimaryBackground,
+                                titleContentColor = EfalColors.PrimaryText
+                            ),
+                            title = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = stringResource(R.string.app_name),
+                                        style = MaterialTheme.typography.titleLarge
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_verified),
+                                        contentDescription = null,
+                                        tint = Color.Unspecified,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            },
+                            actions = {
+                                IconButton(onClick = { showLanguageSheet = true }) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_language),
+                                        contentDescription = stringResource(R.string.language_title),
+                                        tint = EfalColors.PrimaryText
+                                    )
+                                }
+                            }
+                        )
+                        HorizontalDivider(thickness = 0.5.dp, color = EfalColors.HairlineDivider)
+                    }
+                }
+            ) { innerPadding ->
+                FeedScreen(
+                    posts = posts,
+                    stories = stories,
+                    savedPostIds = savedPostIds,
+                    onToggleSavePost = toggleSavePost,
+                    onSharePost = { post ->
+                        if (EfalNativeBridge.isEngineReady()) {
+                            EfalNativeBridge.encodePaginationCursor(System.currentTimeMillis(), post.id)
                         }
                     },
-                    actions = {
-                        IconButton(onClick = { showLanguageSheet = true }) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_language),
-                                contentDescription = stringResource(R.string.language_title),
-                                tint = EfalColors.PrimaryText
-                            )
-                        }
-                    }
+                    onMoreOptionsClick = { post -> postToDelete = post },
+                    modifier = Modifier.padding(innerPadding)
                 )
-                HorizontalDivider(thickness = 0.5.dp, color = EfalColors.HairlineDivider)
             }
         }
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .background(EfalColors.PrimaryBackground)
-        ) {
-            FeedScreen(
-                posts = posts,
-                stories = stories,
-                onSharePost = { post ->
-                    if (EfalNativeBridge.isEngineReady()) {
-                        EfalNativeBridge.encodePaginationCursor(System.currentTimeMillis(), post.id)
-                    }
-                },
-                onMoreOptionsClick = { post -> postToDelete = post }
-            )
 
-            FloatingNavigationCapsule(
-                selectedTab = selectedTab,
-                hasUnreadInbox = true,
-                onTabSelected = { tab ->
-                    if (tab == EfalTab.CREATE) showCreateSheet = true else selectedTab = tab
-                },
-                modifier = Modifier.align(Alignment.BottomCenter)
-            )
+        FloatingNavigationCapsule(
+            selectedTab = selectedTab,
+            userAvatarUrl = currentUser.avatarUrl,
+            hasUnreadInbox = true,
+            onTabSelected = { tab ->
+                if (tab == EfalTab.CREATE) showCreateSheet = true else selectedTab = tab
+            },
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
+    }
+
+    if (showEditProfileSheet) {
+        var editName by remember(currentUser) { mutableStateOf(currentUser.displayName) }
+        var editHandle by remember(currentUser) { mutableStateOf(currentUser.handle) }
+        var editBio by remember(currentUser) { mutableStateOf(currentUser.bio) }
+        var usePhotoAvatar by remember(currentUser) { mutableStateOf(!currentUser.avatarUrl.isNullOrBlank()) }
+
+        EfalBottomSheet(onDismissRequest = { showEditProfileSheet = false }) {
+            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Edit Profile", style = MaterialTheme.typography.titleLarge)
+                    Button(
+                        onClick = {
+                            val cleanHandle = EngineDiagnostics.sanitizeHandleSafe(editHandle)
+                            val updatedAvatar = if (usePhotoAvatar) avatar1 else null
+                            posts = posts.map {
+                                if (it.handle == currentUser.handle) it.copy(handle = cleanHandle, authorName = editName.trim().ifEmpty { currentUser.displayName })
+                                else it
+                            }
+                            currentUser = currentUser.copy(
+                                displayName = editName.trim().ifEmpty { currentUser.displayName },
+                                handle = cleanHandle,
+                                bio = editBio.trim(),
+                                avatarUrl = updatedAvatar
+                            )
+                            showEditProfileSheet = false
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = EfalColors.BrandAccent),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text("Save", color = Color.White)
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(EfalColors.SecondarySurface, RoundedCornerShape(10.dp))
+                        .clickable { usePhotoAvatar = !usePhotoAvatar }
+                        .padding(12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Profile Circle Photo", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = if (usePhotoAvatar) "Photo Active (Tap to Clear)" else "Placeholder Active (Tap to Set)",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = EfalColors.BrandAccent
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = editName,
+                    onValueChange = { editName = it },
+                    label = { Text("Name") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = editHandle,
+                    onValueChange = { editHandle = it },
+                    label = { Text("Username") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = editBio,
+                    onValueChange = { editBio = it },
+                    label = { Text("Bio") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(24.dp))
+            }
         }
+    }
+
+    viewingPost?.let { post ->
+        PostDetailViewerSheet(
+            post = post,
+            isBookmarked = savedPostIds.contains(post.id),
+            onToggleBookmark = { toggleSavePost(post.id) },
+            onDismiss = { viewingPost = null }
+        )
     }
 
     if (showLanguageSheet) {
@@ -242,10 +398,10 @@ fun EfalAppRoot() {
                                 posts = listOf(
                                     FeedPost(
                                         id = "p_${System.currentTimeMillis()}",
-                                        authorName = "You",
-                                        handle = "@creator",
-                                        avatarUrl = avatar1,
-                                        verified = true,
+                                        authorName = currentUser.displayName,
+                                        handle = currentUser.handle,
+                                        avatarUrl = currentUser.avatarUrl ?: avatar1,
+                                        verified = currentUser.verified,
                                         timeAgo = "Just now",
                                         ageSeconds = 1L,
                                         caption = newPostCaption.trim(),
@@ -293,6 +449,7 @@ fun EfalAppRoot() {
             cancelText = "Cancel",
             onConfirm = {
                 posts = posts.filterNot { it.id == target.id }
+                savedPostIds = savedPostIds - target.id
                 postToDelete = null
             },
             onDismiss = { postToDelete = null }

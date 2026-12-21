@@ -18,9 +18,20 @@ data class FeedPost(
     val caption: String,
     val mediaUrls: List<String>,
     val isVideo: Boolean,
-    val aspectRatio: Float = 0.8f, // 4:5 default Instagram portrait ratio
+    val aspectRatio: Float = 0.8f,
     val initialLikes: Int,
     val commentsCount: Int
+)
+
+data class UserProfile(
+    val id: String,
+    val displayName: String,
+    val handle: String,
+    val bio: String,
+    val avatarUrl: String?, // Null or blank renders the circular profile placeholder
+    val verified: Boolean,
+    val followersCount: Long,
+    val followingCount: Long
 )
 
 enum class EfalTab { HOME, SEARCH, CREATE, INBOX, PROFILE }

@@ -233,3 +233,32 @@ Java_com_efal_core_bridge_EfalNativeBridge_getCppEngineVersion(
 }
 
 }
+
+extern "C" {
+
+JNIEXPORT jint JNICALL
+Java_com_efal_core_bridge_EfalNativeBridge_computeProfileGridTilePx(
+        JNIEnv* /*env*/,
+        jclass /*clazz*/,
+        jint screenWidthPx,
+        jint columns,
+        jint gapPx) {
+    if (screenWidthPx <= 0 || columns <= 0) return 360;
+    const int totalGap = std::max(0, columns - 1) * std::max(0, gapPx);
+    return std::max(1, (screenWidthPx - totalGap) / columns);
+}
+
+JNIEXPORT jint JNICALL
+Java_com_efal_core_bridge_EfalNativeBridge_computeProfileEngagementRateBps(
+        JNIEnv* /*env*/,
+        jclass /*clazz*/,
+        jlong totalLikes,
+        jlong totalComments,
+        jlong followersCount) {
+    if (followersCount <= 0) return 0;
+    const double weighted = static_cast<double>(totalLikes) + (static_cast<double>(totalComments) * 2.5);
+    const double bps = (weighted / static_cast<double>(followersCount)) * 10000.0;
+    return static_cast<jint>(std::clamp(std::round(bps), 0.0, 100000.0));
+}
+
+}
