@@ -256,6 +256,7 @@ private fun InstagramFeedPostItem(
             InstagramVideoMedia(
                 postId = post.id,
                 videoUrl = post.mediaUrls.first(),
+                thumbnailUrl = post.mediaUrls.getOrNull(1) ?: post.avatarUrl,
                 aspectRatio = post.aspectRatio,
                 isCurrentlyVisible = isVideoVisible,
                 playerPool = playerPool,
