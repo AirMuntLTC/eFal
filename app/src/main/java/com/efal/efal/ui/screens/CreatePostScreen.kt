@@ -32,6 +32,7 @@ import androidx.core.content.ContextCompat
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import coil3.video.videoFrameMicros
 import com.efal.efal.R
 import com.efal.efal.media.DeviceMediaRepository
 import com.efal.efal.media.GalleryMediaItem
@@ -197,12 +198,16 @@ fun CreatePostScreen(
                 contentAlignment = Alignment.Center
             ) {
                 if (focusedPreview != null) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(context)
+                    val previewReq = remember(focusedPreview.uri) {
+                        ImageRequest.Builder(context)
                             .data(focusedPreview.uri)
+                            .videoFrameMicros(0L)
                             .size(320)
                             .crossfade(true)
-                            .build(),
+                            .build()
+                    }
+                    AsyncImage(
+                        model = previewReq,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
@@ -321,6 +326,15 @@ fun CreatePostScreen(
                     val selectedIndex = selectedItems.indexOfFirst { it.id == item.id }
                     val isSelected = selectedIndex >= 0
 
+                    val thumbReq = remember(item.uri) {
+                        ImageRequest.Builder(context)
+                            .data(item.uri)
+                            .videoFrameMicros(0L)
+                            .size(360)
+                            .crossfade(false)
+                            .build()
+                    }
+
                     Box(
                         modifier = Modifier
                             .aspectRatio(1f)
@@ -336,11 +350,7 @@ fun CreatePostScreen(
                             }
                     ) {
                         AsyncImage(
-                            model = ImageRequest.Builder(context)
-                                .data(item.uri)
-                                .size(360)
-                                .crossfade(false)
-                                .build(),
+                            model = thumbReq,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
@@ -351,6 +361,19 @@ fun CreatePostScreen(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .background(Color(0x33FFFFFF))
+                            )
+                        }
+
+                        // Top-left video badge icon for video items
+                        if (item.isVideo) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_video_badge),
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(6.dp)
+                                    .size(16.dp)
                             )
                         }
 

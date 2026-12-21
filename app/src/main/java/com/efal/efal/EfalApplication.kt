@@ -9,6 +9,7 @@ import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.bitmapConfig
+import coil3.video.VideoFrameDecoder
 import com.efal.core.bridge.DirectBufferPool
 import com.efal.core.bridge.EfalNativeBridge
 import okhttp3.ConnectionPool
@@ -49,6 +50,7 @@ class EfalApplication : Application(), SingletonImageLoader.Factory {
             .bitmapConfig(Bitmap.Config.RGB_565)
             .components {
                 add(OkHttpNetworkFetcherFactory(callFactory = { sharedHttpClient }))
+                add(VideoFrameDecoder.Factory())
             }
             .build()
     }

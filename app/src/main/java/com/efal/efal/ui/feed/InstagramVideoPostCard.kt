@@ -28,8 +28,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.Player
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.video.videoFrameMicros
 import com.efal.efal.R
-import com.efal.efal.ui.theme.EfalColors
 import kotlinx.coroutines.delay
 
 @Composable
@@ -55,6 +56,15 @@ fun InstagramVideoMedia(
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
         label = "videoHeartBurst"
     )
+
+    val posterModel = remember(videoUrl, thumbnailUrl) {
+        val source = if (!thumbnailUrl.isNullOrBlank()) thumbnailUrl else videoUrl
+        ImageRequest.Builder(context)
+            .data(source)
+            .videoFrameMicros(0L)
+            .size(1080)
+            .build()
+    }
 
     DisposableEffect(playerPool.currentPlayer, postId) {
         val listener = object : Player.Listener {
@@ -130,9 +140,9 @@ fun InstagramVideoMedia(
             modifier = Modifier.fillMaxSize()
         )
 
-        if (!firstFrameRendered && !thumbnailUrl.isNullOrBlank()) {
+        if (!firstFrameRendered) {
             AsyncImage(
-                model = thumbnailUrl,
+                model = posterModel,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
