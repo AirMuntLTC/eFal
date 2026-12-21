@@ -1,1 +1,1 @@
--keep class com.yourapp.social.** { *; }
+-keep class com.efal.efal.** { *; }

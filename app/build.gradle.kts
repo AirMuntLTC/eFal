@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "com.yourapp.social"
+    namespace = "com.efal.efal"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.yourapp.social"
+        applicationId = "com.efal.efal"
         minSdk = 24
         targetSdk = 35
         versionCode = 1

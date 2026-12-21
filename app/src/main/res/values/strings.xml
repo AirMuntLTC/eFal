@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name" translatable="false">SocialFeed</string>
+    <string name="app_name" translatable="false">eFal</string>
     <string name="nav_home">Home</string>
     <string name="nav_create">Create</string>
     <string name="nav_inbox">Inbox</string>

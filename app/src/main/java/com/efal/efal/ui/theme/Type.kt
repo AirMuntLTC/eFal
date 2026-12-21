@@ -1,4 +1,4 @@
-package com.yourapp.social.ui.theme
+package com.efal.efal.ui.theme
 
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle

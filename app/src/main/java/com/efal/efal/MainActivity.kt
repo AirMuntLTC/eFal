@@ -1,4 +1,4 @@
-package com.yourapp.social
+package com.efal.efal
 
 import android.os.Bundle
 import androidx.activity.compose.setContent
@@ -12,7 +12,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
-import com.yourapp.social.ui.theme.SocialTypography
+import com.efal.efal.ui.theme.SocialTypography
 
 data class AppLocale(val tag: String, val nativeName: String)
 
