@@ -19,7 +19,6 @@ inline uint8_t clampU8(int value) noexcept {
     return static_cast<uint8_t>(std::clamp(value, 0, 255));
 }
 
-/// Scalar YUV to RGBA for pixels [x0, x1) of one output row.
 void yuvRowScalar(
     const uint8_t* yRow,
     const uint8_t* uRow,
@@ -43,7 +42,6 @@ void yuvRowScalar(
     }
 }
 
-/// Scalar 3x3 box average for one interior pixel. Integer division, same as the NEON path.
 void boxPixelScalar(
     const uint8_t* top,
     const uint8_t* mid,
@@ -63,7 +61,6 @@ void boxPixelScalar(
 
 #if EFAL_SIMD_NEON
 
-/// Converts four lanes of Y, U, V (already offset by -16 / -128) to R, G, B in 32-bit.
 inline void convert4(
     int16x4_t y,
     int16x4_t u,
@@ -81,7 +78,6 @@ inline void convert4(
     b = vshrq_n_s32(vmlaq_n_s32(base, ui, 516), 8);
 }
 
-/// Converts eight pixels of Y, U, V bytes to R, G, B bytes with saturation.
 inline void convert8(
     uint8x8_t y8,
     uint8x8_t u8,
@@ -106,7 +102,6 @@ inline void convert8(
     b8 = vqmovun_s16(vcombine_s16(vmovn_s32(bl), vmovn_s32(bh)));
 }
 
-/// Adds three vertically adjacent 16-byte loads into 16-bit column sums.
 inline void addColumn3(
     const uint8_t* a,
     const uint8_t* b,
@@ -123,8 +118,6 @@ inline void addColumn3(
     hi = vaddq_u16(hi, vmovl_u8(vget_high_u8(vc)));
 }
 
-/// Divides 16 sums (each at most 9 * 255) by 9. 7282 / 65536 is accurate for every value
-/// in that range, so the result matches the scalar integer division exactly.
 inline uint8x16_t divNine(uint16x8_t lo, uint16x8_t hi) noexcept {
     const uint16x4_t k = vdup_n_u16(7282);
     const uint16x4_t a0 = vshrn_n_u32(vmull_u16(vget_low_u16(lo), k), 16);
@@ -143,6 +136,81 @@ inline uint8x16_t divNine(uint16x8_t lo, uint16x8_t hi) noexcept {
 
 bool neonAvailable() noexcept {
     return EFAL_SIMD_NEON == 1;
+}
+
+bool downsampleRgbaBilinearNeon(
+    const uint8_t* src,
+    int srcW,
+    int srcH,
+    uint8_t* dst,
+    int dstW,
+    int dstH
+) noexcept {
+    if (!src || !dst || srcW <= 0 || srcH <= 0 || dstW <= 0 || dstH <= 0) {
+        return false;
+    }
+
+    const float xRatio = static_cast<float>(srcW - 1) / static_cast<float>(std::max(1, dstW - 1));
+    const float yRatio = static_cast<float>(srcH - 1) / static_cast<float>(std::max(1, dstH - 1));
+
+    for (int y = 0; y < dstH; ++y) {
+        const float fy = y * yRatio;
+        const int y0 = static_cast<int>(fy);
+        const int y1 = std::min(y0 + 1, srcH - 1);
+        const float dy = fy - static_cast<float>(y0);
+        const uint16_t wy1 = static_cast<uint16_t>(dy * 256.0f);
+        const uint16_t wy0 = static_cast<uint16_t>(256U - wy1);
+
+        const uint8_t* row0 = src + static_cast<size_t>(y0) * static_cast<size_t>(srcW) * 4U;
+        const uint8_t* row1 = src + static_cast<size_t>(y1) * static_cast<size_t>(srcW) * 4U;
+        uint8_t* outRow = dst + static_cast<size_t>(y) * static_cast<size_t>(dstW) * 4U;
+
+        for (int x = 0; x < dstW; ++x) {
+            const float fx = x * xRatio;
+            const int x0 = static_cast<int>(fx);
+            const int x1 = std::min(x0 + 1, srcW - 1);
+            const float dx = fx - static_cast<float>(x0);
+            const uint16_t wx1 = static_cast<uint16_t>(dx * 256.0f);
+            const uint16_t wx0 = static_cast<uint16_t>(256U - wx1);
+
+            const uint8_t* p00 = row0 + static_cast<size_t>(x0) * 4U;
+            const uint8_t* p10 = row0 + static_cast<size_t>(x1) * 4U;
+            const uint8_t* p01 = row1 + static_cast<size_t>(x0) * 4U;
+            const uint8_t* p11 = row1 + static_cast<size_t>(x1) * 4U;
+
+#if EFAL_SIMD_NEON
+            // Horizontal blend for top and bottom pairs in 16-bit NEON lanes
+            uint8_t topPair[8] = { p00[0], p00[1], p00[2], p00[3], p10[0], p10[1], p10[2], p10[3] };
+            uint8_t botPair[8] = { p01[0], p01[1], p01[2], p01[3], p11[0], p11[1], p11[2], p11[3] };
+
+            const uint8x8_t vTop = vld1_u8(topPair);
+            const uint8x8_t vBot = vld1_u8(botPair);
+
+            const uint16x4_t top0 = vget_low_u16(vmovl_u8(vTop));
+            const uint16x4_t top1 = vget_high_u16(vmovl_u8(vTop));
+            const uint16x4_t bot0 = vget_low_u16(vmovl_u8(vBot));
+            const uint16x4_t bot1 = vget_high_u16(vmovl_u8(vBot));
+
+            const uint16x4_t hTop = vshr_n_u16(vmla_n_u16(vmul_n_u16(top0, wx0), top1, wx1), 8);
+            const uint16x4_t hBot = vshr_n_u16(vmla_n_u16(vmul_n_u16(bot0, wx0), bot1, wx1), 8);
+
+            const uint16x4_t blended = vshr_n_u16(vmla_n_u16(vmul_n_u16(hTop, wy0), hBot, wy1), 8);
+            const uint8x8_t packed = vqmovn_u16(vcombine_u16(blended, blended));
+            vst1_lane_u32(reinterpret_cast<uint32_t*>(outRow + x * 4), vreinterpret_u32_u8(packed), 0);
+#else
+            const uint32_t w00 = static_cast<uint32_t>(wx0) * wy0;
+            const uint32_t w10 = static_cast<uint32_t>(wx1) * wy0;
+            const uint32_t w01 = static_cast<uint32_t>(wx0) * wy1;
+            const uint32_t w11 = static_cast<uint32_t>(wx1) * wy1;
+
+            for (int c = 0; c < 4; ++c) {
+                const uint32_t val = (p00[c] * w00 + p10[c] * w10 + p01[c] * w01 + p11[c] * w11) >> 16U;
+                outRow[x * 4 + c] = static_cast<uint8_t>(std::min(255U, val));
+            }
+#endif
+        }
+    }
+    return true;
 }
 
 bool yuv420ToRgbaNeon(
@@ -169,8 +237,6 @@ bool yuv420ToRgbaNeon(
         int x = 0;
 #if EFAL_SIMD_NEON
         if (uvPixelStride == 1 || uvPixelStride == 2) {
-            // 16 luma pixels per iteration. The bound keeps the 16-byte chroma load
-            // inside the row, including the one-byte-ahead V read for semi-planar.
             for (; x + 18 <= width; x += 16) {
                 const uint8x16_t yv = vld1q_u8(yRow + x);
 
@@ -184,7 +250,6 @@ bool yuv420ToRgbaNeon(
                     v8 = vld2_u8(vRow + x).val[0];
                 }
 
-                // Each chroma sample covers two luma pixels: duplicate it.
                 const uint8x8x2_t uz = vzip_u8(u8, u8);
                 const uint8x8x2_t vz = vzip_u8(v8, v8);
                 const uint8x16_t uFull = vcombine_u8(uz.val[0], uz.val[1]);
@@ -222,7 +287,6 @@ bool boxBlur3x3Neon(
 
     const size_t stride = static_cast<size_t>(width) * 4U;
 
-    // Top and bottom rows are copied unchanged.
     std::memcpy(dst, src, stride);
     if (height > 1) {
         std::memcpy(dst + (static_cast<size_t>(height) - 1U) * stride,
@@ -236,7 +300,6 @@ bool boxBlur3x3Neon(
         const uint8_t* bot = src + static_cast<size_t>(y + 1) * stride;
         uint8_t* out = dst + static_cast<size_t>(y) * stride;
 
-        // Left and right border pixels are copied unchanged.
         std::memcpy(out, mid, 4U);
         if (width > 1) {
             std::memcpy(out + stride - 4U, mid + stride - 4U, 4U);
@@ -247,7 +310,6 @@ bool boxBlur3x3Neon(
 
         int x = 1;
 #if EFAL_SIMD_NEON
-        // Four output pixels per iteration. Loads reach at most byte 4w-1, so they stay in the row.
         for (; x + 4 <= width - 1; x += 4) {
             const ptrdiff_t b = static_cast<ptrdiff_t>(x) * 4;
             uint16x8_t lo = vdupq_n_u16(0);
@@ -260,10 +322,6 @@ bool boxBlur3x3Neon(
 #endif
         for (; x <= width - 2; ++x) {
             boxPixelScalar(top, mid, bot, x, out);
-        }
-
-        if (width > 1) {
-            // Interior loop already wrote x = 1 .. width-2; border pixels were copied above.
         }
     }
     return true;

@@ -22,6 +22,7 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import java.io.File
@@ -35,18 +36,13 @@ object FeedVideoCache {
         return cache ?: synchronized(this) {
             cache ?: SimpleCache(
                 File(context.applicationContext.cacheDir, "efal_video_cache"),
-                LeastRecentlyUsedCacheEvictor(100L * 1024L * 1024L),
+                LeastRecentlyUsedCacheEvictor(120L * 1024L * 1024L),
                 StandaloneDatabaseProvider(context.applicationContext)
             ).also { cache = it }
         }
     }
 }
 
-/**
- * Two ExoPlayers ping-pong between an active slot (rendering the visible video) and a
- * standby slot (pre-buffering the next upcoming video with playWhenReady = false).
- * When the standby video is requested, it is promoted with no re-prepare.
- */
 @OptIn(UnstableApi::class)
 class FeedVideoPlayerPool(context: Context) {
     private val appContext = context.applicationContext
@@ -58,10 +54,6 @@ class FeedVideoPlayerPool(context: Context) {
     private var standbyPostId: String? = null
     private var standbyUrl: String? = null
 
-    /**
-     * Compose state, so composables that read currentPlayer recompose when the slot swaps
-     * and move their first-frame listener to the player that is now active.
-     */
     private var activeIndex by mutableIntStateOf(0)
 
     var isFeedMuted by mutableStateOf(true)
@@ -76,9 +68,22 @@ class FeedVideoPlayerPool(context: Context) {
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
         mediaSourceFactory = DefaultMediaSourceFactory(cacheFactory)
 
+        // Tuned for instant 400ms startup and low RAM footprint on 4GB devices
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                1_500, // minBufferMs
+                6_000, // maxBufferMs
+                400,   // bufferForPlaybackMs
+                800    // bufferForPlaybackAfterRebufferMs
+            )
+            .setTargetBufferBytes(12 * 1024 * 1024)
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
+
         players = List(2) {
             ExoPlayer.Builder(appContext)
                 .setMediaSourceFactory(mediaSourceFactory)
+                .setLoadControl(loadControl)
                 .build()
                 .apply {
                     repeatMode = Player.REPEAT_MODE_ONE
@@ -111,7 +116,6 @@ class FeedVideoPlayerPool(context: Context) {
 
         val target: ExoPlayer
         if (standbyPostId == postId && standbyUrl == videoUrl) {
-            // The standby player already holds this video: promote it and retire the outgoing one.
             activeIndex = 1 - activeIndex
             target = currentPlayer
             outgoing.stop()
@@ -131,10 +135,11 @@ class FeedVideoPlayerPool(context: Context) {
         target.playWhenReady = true
     }
 
-    /** Pre-buffers the next upcoming video on the standby player. Never starts playback. */
     fun prebufferNext(postId: String, videoUrl: String) {
         if (postId == activePostId) return
         if (standbyPostId == postId && standbyUrl == videoUrl) return
+
+        VideoPrefetchService.prefetchVideoHead(appContext, videoUrl)
 
         val standby = standbyPlayer
         standby.playWhenReady = false

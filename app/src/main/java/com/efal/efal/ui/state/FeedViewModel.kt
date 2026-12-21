@@ -38,10 +38,6 @@ data class FeedUiState(
 private const val FEED_INDEX_CHUNK = 128
 private const val SEEN_DEBOUNCE_MS = 300L
 
-/**
- * Owns all feed state. Ranking and native calls run on Dispatchers.Default;
- * composables only read immutable snapshots.
- */
 class FeedViewModel : ViewModel() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -53,10 +49,7 @@ class FeedViewModel : ViewModel() {
     private val seenVersion = MutableStateFlow(0)
     private val seenChannel = Channel<String>(Channel.UNLIMITED)
 
-    /** Raw post list, used by the profile screen. */
     val allPosts: StateFlow<List<FeedPost>> = posts.asStateFlow()
-
-    /** The default avatar URL used when the user chooses a photo avatar. */
     val defaultAvatarUrl: String = SeedData.avatar1
 
     val uiState: StateFlow<FeedUiState> = combine(rankedPosts, savedIds, currentUser) { ranked, saved, user ->
@@ -103,9 +96,14 @@ class FeedViewModel : ViewModel() {
         savedIds.update { saved -> if (postId in saved) saved - postId else saved + postId }
     }
 
-    fun createPost(caption: String, mediaUrls: List<String>) {
+    fun createPost(
+        caption: String,
+        mediaUrls: List<String>,
+        isVideo: Boolean = false,
+        aspectRatio: Float = 0.8f
+    ) {
         val text = caption.trim()
-        if (text.isEmpty()) return
+        if (text.isEmpty() && mediaUrls.isEmpty()) return
         val profile = currentUser.value
         val post = FeedPost(
             id = "p_${System.currentTimeMillis()}",
@@ -117,8 +115,8 @@ class FeedViewModel : ViewModel() {
             ageSeconds = 1L,
             caption = text,
             mediaUrls = mediaUrls,
-            isVideo = false,
-            aspectRatio = 0.8f,
+            isVideo = isVideo,
+            aspectRatio = aspectRatio,
             initialLikes = 1,
             commentsCount = 0
         )
@@ -193,10 +191,6 @@ class FeedViewModel : ViewModel() {
     }
 }
 
-/**
- * Sample content the app shipped with. These are placeholders and should be
- * replaced with Supabase queries.
- */
 internal object SeedData {
     private fun decode(encoded: String): String = String(Base64.decode(encoded, 0))
 

@@ -30,6 +30,7 @@ import com.efal.efal.ui.components.EfalBottomSheet
 import com.efal.efal.ui.components.EfalConfirmationDialog
 import com.efal.efal.ui.components.FloatingNavigationCapsule
 import com.efal.efal.ui.feed.rememberFeedVideoPlayerPool
+import com.efal.efal.ui.screens.CreatePostScreen
 import com.efal.efal.ui.screens.FeedScreen
 import com.efal.efal.ui.screens.PostDetailViewerSheet
 import com.efal.efal.ui.screens.ProfileScreen
@@ -72,17 +73,15 @@ fun EfalAppRoot(viewModel: FeedViewModel) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val allPosts by viewModel.allPosts.collectAsStateWithLifecycle()
 
-    // Hoisted above the tab switch so the players and scroll position survive navigation.
     val feedListState = rememberLazyListState()
     val playerPool = rememberFeedVideoPlayerPool()
 
     var selectedTab by remember { mutableStateOf(EfalTab.HOME) }
     var showLanguageSheet by remember { mutableStateOf(false) }
-    var showCreateSheet by remember { mutableStateOf(false) }
+    var showCreateScreen by remember { mutableStateOf(false) }
     var showEditProfileSheet by remember { mutableStateOf(false) }
     var viewingPost by remember { mutableStateOf<FeedPost?>(null) }
     var postToDelete by remember { mutableStateOf<FeedPost?>(null) }
-    var newPostCaption by remember { mutableStateOf("") }
 
     val currentUser = uiState.currentUser
     val savedPostIds = uiState.savedPostIds
@@ -99,84 +98,101 @@ fun EfalAppRoot(viewModel: FeedViewModel) {
         allPosts.filter { savedPostIds.contains(it.id) }
     }
 
+    LaunchedEffect(showCreateScreen, selectedTab) {
+        if (showCreateScreen || selectedTab == EfalTab.PROFILE) {
+            playerPool.pauseAll()
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(EfalColors.PrimaryBackground)
     ) {
-        if (selectedTab == EfalTab.PROFILE) {
-            ProfileScreen(
-                profile = currentUser,
-                userPosts = userPosts,
-                savedPosts = savedPosts,
-                onEditProfileClick = { showEditProfileSheet = true },
-                onTileClick = { post -> viewingPost = post },
-                modifier = Modifier.fillMaxSize()
+        if (showCreateScreen) {
+            CreatePostScreen(
+                onClose = { showCreateScreen = false },
+                onPublishPost = { caption, mediaUrls, isVideo, aspectRatio ->
+                    viewModel.createPost(caption, mediaUrls, isVideo, aspectRatio)
+                    showCreateScreen = false
+                    selectedTab = EfalTab.HOME
+                }
             )
         } else {
-            Scaffold(
-                containerColor = EfalColors.PrimaryBackground,
-                contentWindowInsets = WindowInsets.statusBars,
-                topBar = {
-                    Column(modifier = Modifier.background(EfalColors.PrimaryBackground)) {
-                        TopAppBar(
-                            colors = TopAppBarDefaults.topAppBarColors(
-                                containerColor = EfalColors.PrimaryBackground,
-                                titleContentColor = EfalColors.PrimaryText
-                            ),
-                            title = {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = stringResource(R.string.app_name),
-                                        style = MaterialTheme.typography.titleLarge
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Icon(
-                                        painter = painterResource(R.drawable.ic_verified),
-                                        contentDescription = null,
-                                        tint = Color.Unspecified,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            },
-                            actions = {
-                                IconButton(onClick = { showLanguageSheet = true }) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.ic_language),
-                                        contentDescription = stringResource(R.string.language_title),
-                                        tint = EfalColors.PrimaryText
-                                    )
-                                }
-                            }
-                        )
-                        HorizontalDivider(thickness = 0.5.dp, color = EfalColors.HairlineDivider)
-                    }
-                }
-            ) { innerPadding ->
-                FeedScreen(
-                    rankedPosts = uiState.rankedPosts,
-                    stories = uiState.stories,
-                    savedPostIds = savedPostIds,
-                    onToggleSavePost = onToggleSave,
-                    onSharePost = onSharePost,
-                    onMoreOptionsClick = onMoreOptions,
-                    onPostVisible = onPostVisible,
-                    listState = feedListState,
-                    playerPool = playerPool,
-                    modifier = Modifier.padding(innerPadding)
+            if (selectedTab == EfalTab.PROFILE) {
+                ProfileScreen(
+                    profile = currentUser,
+                    userPosts = userPosts,
+                    savedPosts = savedPosts,
+                    onEditProfileClick = { showEditProfileSheet = true },
+                    onTileClick = { post -> viewingPost = post },
+                    modifier = Modifier.fillMaxSize()
                 )
+            } else {
+                Scaffold(
+                    containerColor = EfalColors.PrimaryBackground,
+                    contentWindowInsets = WindowInsets.statusBars,
+                    topBar = {
+                        Column(modifier = Modifier.background(EfalColors.PrimaryBackground)) {
+                            TopAppBar(
+                                colors = TopAppBarDefaults.topAppBarColors(
+                                    containerColor = EfalColors.PrimaryBackground,
+                                    titleContentColor = EfalColors.PrimaryText
+                                ),
+                                title = {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = stringResource(R.string.app_name),
+                                            style = MaterialTheme.typography.titleLarge
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_verified),
+                                            contentDescription = null,
+                                            tint = Color.Unspecified,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                },
+                                actions = {
+                                    IconButton(onClick = { showLanguageSheet = true }) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_language),
+                                            contentDescription = stringResource(R.string.language_title),
+                                            tint = EfalColors.PrimaryText
+                                        )
+                                    }
+                                }
+                            )
+                            HorizontalDivider(thickness = 0.5.dp, color = EfalColors.HairlineDivider)
+                        }
+                    }
+                ) { innerPadding ->
+                    FeedScreen(
+                        rankedPosts = uiState.rankedPosts,
+                        stories = uiState.stories,
+                        savedPostIds = savedPostIds,
+                        onToggleSavePost = onToggleSave,
+                        onSharePost = onSharePost,
+                        onMoreOptionsClick = onMoreOptions,
+                        onPostVisible = onPostVisible,
+                        listState = feedListState,
+                        playerPool = playerPool,
+                        modifier = Modifier.padding(innerPadding)
+                    )
+                }
             }
-        }
 
-        FloatingNavigationCapsule(
-            selectedTab = selectedTab,
-            userAvatarUrl = currentUser.avatarUrl,
-            hasUnreadInbox = true,
-            onTabSelected = { tab ->
-                if (tab == EfalTab.CREATE) showCreateSheet = true else selectedTab = tab
-            },
-            modifier = Modifier.align(Alignment.BottomCenter)
-        )
+            FloatingNavigationCapsule(
+                selectedTab = selectedTab,
+                userAvatarUrl = currentUser.avatarUrl,
+                hasUnreadInbox = true,
+                onTabSelected = { tab ->
+                    if (tab == EfalTab.CREATE) showCreateScreen = true else selectedTab = tab
+                },
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
+        }
     }
 
     if (showEditProfileSheet) {
@@ -289,48 +305,6 @@ fun EfalAppRoot(viewModel: FeedViewModel) {
                     }
                     HorizontalDivider(thickness = 0.5.dp, color = EfalColors.HairlineDivider)
                 }
-                Spacer(modifier = Modifier.height(24.dp))
-            }
-        }
-    }
-
-    if (showCreateSheet) {
-        EfalBottomSheet(onDismissRequest = { showCreateSheet = false }) {
-            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(stringResource(R.string.nav_create), style = MaterialTheme.typography.titleLarge)
-                    Button(
-                        onClick = {
-                            if (newPostCaption.isNotBlank()) {
-                                viewModel.createPost(newPostCaption, emptyList())
-                                newPostCaption = ""
-                                showCreateSheet = false
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = EfalColors.BrandAccent),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Text(stringResource(R.string.action_post), color = Color.White)
-                    }
-                }
-                Spacer(modifier = Modifier.height(12.dp))
-                TextField(
-                    value = newPostCaption,
-                    onValueChange = { newPostCaption = it },
-                    placeholder = { Text(stringResource(R.string.post_placeholder)) },
-                    modifier = Modifier.fillMaxWidth().height(110.dp),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = EfalColors.SecondarySurface,
-                        unfocusedContainerColor = EfalColors.SecondarySurface,
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent
-                    )
-                )
                 Spacer(modifier = Modifier.height(24.dp))
             }
         }

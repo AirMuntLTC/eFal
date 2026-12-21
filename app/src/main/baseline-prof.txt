@@ -1,0 +1,15 @@
+HSPLcom/efal/efal/MainActivity;->onCreate(Landroid/os/Bundle;)V
+HSPLcom/efal/efal/EfalApplication;->onCreate()V
+HSPLcom/efal/efal/EfalApplication;->newImageLoader(Landroid/content/Context;)Lcoil3/ImageLoader;
+HSPLcom/efal/efal/engine/EfalEngine;->**(**)**
+HSPLcom/efal/efal/ui/state/FeedViewModel;->**(**)**
+HSPLcom/efal/efal/ui/feed/FeedVideoPlayerPool;->**(**)**
+HSPLcom/efal/efal/ui/feed/VideoPrefetchService;->**(**)**
+HSPLcom/efal/efal/media/MediaUploadProcessor;->**(**)**
+HSPLcom/efal/core/bridge/EfalNativeBridge;->**(**)**
+HSPLcom/efal/core/bridge/EfalRanker;->**(**)**
+HSPLcom/efal/core/bridge/DirectBufferPool;->**(**)**
+HSPLcom/efal/core/bridge/NativeTaskDispatcher;->**(**)**
+HSPLandroidx/compose/foundation/lazy/LazyColumnKt;->**(**)**
+HSPLandroidx/compose/foundation/pager/PagerKt;->**(**)**
+HSPLandroidx/media3/exoplayer/ExoPlayerImpl;->**(**)**

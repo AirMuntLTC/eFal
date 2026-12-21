@@ -39,10 +39,6 @@ import com.efal.efal.ui.feed.InstagramVideoMedia
 import com.efal.efal.ui.theme.EfalColors
 import kotlinx.coroutines.flow.distinctUntilChanged
 
-/**
- * Renders posts in the order given. The caller supplies `rankedPosts` already sorted
- * by FeedViewModel, so this composable never sorts or calls native code.
- */
 @Composable
 fun FeedScreen(
     rankedPosts: List<FeedPost>,
@@ -85,12 +81,16 @@ fun FeedScreen(
             .background(EfalColors.PrimaryBackground),
         contentPadding = PaddingValues(bottom = 92.dp)
     ) {
-        item(key = "stories_tray") {
+        item(key = "stories_tray", contentType = "stories_tray") {
             StoriesTray(stories = stories)
             HorizontalDivider(thickness = 0.5.dp, color = EfalColors.HairlineDivider)
         }
 
-        items(rankedPosts, key = { it.id }) { post ->
+        items(
+            items = rankedPosts,
+            key = { it.id },
+            contentType = { if (it.isVideo) "video_post" else "photo_post" }
+        ) { post ->
             InstagramFeedPostItem(
                 post = post,
                 isBookmarked = savedPostIds.contains(post.id),
@@ -105,7 +105,6 @@ fun FeedScreen(
     }
 }
 
-/** Fraction of each item that is inside the viewport, keyed by item key. */
 private fun visibleFractions(state: LazyListState): List<Pair<String, Float>> {
     val info = state.layoutInfo
     val viewportStart = info.viewportStartOffset
@@ -158,7 +157,7 @@ private fun StoriesTray(stories: List<StoryItem>) {
         contentPadding = PaddingValues(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        items(stories, key = { it.id }) { story ->
+        items(stories, key = { it.id }, contentType = { "story_bubble" }) { story ->
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.width(68.dp)
