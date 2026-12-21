@@ -1,27 +1,45 @@
+#include "feed_buffer.h"
+#include "media_pipeline.h"
 #include <jni.h>
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
-#include <string>
+#include <mutex>
 
 namespace {
 constexpr size_t kBloomBits = 65536; // 8 KB lock-free bitset
-std::array<std::atomic<uint64_t>, kBloomBits / 64> gSeenBloomFilter{};
+constexpr size_t kLruCapacity = 2048;
 
-uint32_t hashSeeded(const char* data, size_t len, uint32_t seed) {
-    uint32_t h = seed ^ static_cast<uint32_t>(len);
+std::array<std::atomic<uint64_t>, kBloomBits / 64> gSeenBloomFilter{};
+std::array<uint64_t, kLruCapacity> gLruRing{};
+size_t gLruCursor = 0;
+size_t gLruCount = 0;
+std::mutex gLruMutex;
+
+uint64_t fnv1a64(const char* data, size_t len, uint64_t seed = 0xcbf29ce484222325ULL) noexcept {
+    uint64_t hash = seed;
     for (size_t i = 0; i < len; ++i) {
-        h ^= static_cast<uint8_t>(data[i]);
-        h *= 0x5bd1e995U;
-        h ^= h >> 15;
+        hash ^= static_cast<uint8_t>(data[i]);
+        hash *= 0x100000001b3ULL;
     }
-    return h;
+    return hash;
 }
 } // namespace
 
 extern "C" {
+
+JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* /*vm*/, void* /*reserved*/) {
+    return JNI_VERSION_1_6;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_efal_core_bridge_EfalNativeBridge_isNeonEnabled(
+        JNIEnv* /*env*/,
+        jclass /*clazz*/) {
+    return efal::media::hasNeonSupport() ? JNI_TRUE : JNI_FALSE;
+}
 
 JNIEXPORT jdouble JNICALL
 Java_com_efal_core_bridge_EfalNativeBridge_computeFeedScore(
@@ -47,12 +65,12 @@ Java_com_efal_core_bridge_EfalNativeBridge_computeAdvancedFeedScore(
         jlong ageSeconds) {
     const double clampedWatch = std::clamp(watchCompletionRatio, 0.0, 1.0);
     const double baseEngagement = static_cast<double>(likes)
-                                + (static_cast<double>(comments) * 2.8)
-                                + (static_cast<double>(shares) * 3.5);
+                                + (static_cast<double>(comments) * 3.2)
+                                + (static_cast<double>(shares) * 4.5);
     const double watchMultiplier = 1.0 + (clampedWatch * 0.65);
     const double verifiedBoost = (isVerified == JNI_TRUE) ? 1.15 : 1.0;
     const double hours = std::max(0.5, static_cast<double>(ageSeconds) / 3600.0);
-    return (baseEngagement * watchMultiplier * verifiedBoost) / std::pow(hours + 2.0, 1.45);
+    return (baseEngagement * watchMultiplier * verifiedBoost) / std::pow(hours + 1.0, 1.45);
 }
 
 JNIEXPORT jfloat JNICALL
@@ -61,9 +79,7 @@ Java_com_efal_core_bridge_EfalNativeBridge_clampMediaAspectRatio(
         jclass /*clazz*/,
         jint widthPx,
         jint heightPx) {
-    if (widthPx <= 0 || heightPx <= 0) {
-        return 0.8f; // Default 4:5 Instagram portrait ratio
-    }
+    if (widthPx <= 0 || heightPx <= 0) return 0.8f;
     const float rawRatio = static_cast<float>(widthPx) / static_cast<float>(heightPx);
     return std::clamp(rawRatio, 0.8f, 1.91f);
 }
@@ -74,9 +90,7 @@ Java_com_efal_core_bridge_EfalNativeBridge_computeOptimalDecodeHeight(
         jclass /*clazz*/,
         jint targetWidthPx,
         jfloat clampedAspectRatio) {
-    if (targetWidthPx <= 0 || clampedAspectRatio <= 0.01f) {
-        return 1350;
-    }
+    if (targetWidthPx <= 0 || clampedAspectRatio <= 0.01f) return 1350;
     return static_cast<jint>(std::round(static_cast<float>(targetWidthPx) / clampedAspectRatio));
 }
 
@@ -85,15 +99,23 @@ Java_com_efal_core_bridge_EfalNativeBridge_markPostSeen(
         JNIEnv* env,
         jclass /*clazz*/,
         jstring postId) {
-    if (postId == nullptr) return;
+    if (postId == nullptr || env->ExceptionCheck()) return;
     const char* chars = env->GetStringUTFChars(postId, nullptr);
     const jsize len = env->GetStringUTFLength(postId);
     if (chars != nullptr) {
-        const uint32_t b1 = hashSeeded(chars, static_cast<size_t>(len), 0x9e3779b9U) % kBloomBits;
-        const uint32_t b2 = hashSeeded(chars, static_cast<size_t>(len), 0x85ebca6bU) % kBloomBits;
+        const uint64_t h1 = fnv1a64(chars, static_cast<size_t>(len), 0xcbf29ce484222325ULL);
+        const uint64_t h2 = fnv1a64(chars, static_cast<size_t>(len), 0x84222325cbf29ce4ULL);
+        env->ReleaseStringUTFChars(postId, chars);
+
+        const size_t b1 = static_cast<size_t>(h1 % kBloomBits);
+        const size_t b2 = static_cast<size_t>(h2 % kBloomBits);
         gSeenBloomFilter[b1 / 64].fetch_or(1ULL << (b1 % 64), std::memory_order_relaxed);
         gSeenBloomFilter[b2 / 64].fetch_or(1ULL << (b2 % 64), std::memory_order_relaxed);
-        env->ReleaseStringUTFChars(postId, chars);
+
+        std::lock_guard<std::mutex> lock(gLruMutex);
+        gLruRing[gLruCursor] = h1;
+        gLruCursor = (gLruCursor + 1) % kLruCapacity;
+        if (gLruCount < kLruCapacity) ++gLruCount;
     }
 }
 
@@ -102,35 +124,112 @@ Java_com_efal_core_bridge_EfalNativeBridge_hasSeenPost(
         JNIEnv* env,
         jclass /*clazz*/,
         jstring postId) {
-    if (postId == nullptr) return JNI_FALSE;
+    if (postId == nullptr || env->ExceptionCheck()) return JNI_FALSE;
     const char* chars = env->GetStringUTFChars(postId, nullptr);
     const jsize len = env->GetStringUTFLength(postId);
-    bool seen = false;
-    if (chars != nullptr) {
-        const uint32_t b1 = hashSeeded(chars, static_cast<size_t>(len), 0x9e3779b9U) % kBloomBits;
-        const uint32_t b2 = hashSeeded(chars, static_cast<size_t>(len), 0x85ebca6bU) % kBloomBits;
-        const bool bit1 = (gSeenBloomFilter[b1 / 64].load(std::memory_order_relaxed) & (1ULL << (b1 % 64))) != 0;
-        const bool bit2 = (gSeenBloomFilter[b2 / 64].load(std::memory_order_relaxed) & (1ULL << (b2 % 64))) != 0;
-        seen = bit1 && bit2;
-        env->ReleaseStringUTFChars(postId, chars);
-    }
-    return seen ? JNI_TRUE : JNI_FALSE;
+    if (chars == nullptr) return JNI_FALSE;
+
+    const uint64_t h1 = fnv1a64(chars, static_cast<size_t>(len), 0xcbf29ce484222325ULL);
+    const uint64_t h2 = fnv1a64(chars, static_cast<size_t>(len), 0x84222325cbf29ce4ULL);
+    env->ReleaseStringUTFChars(postId, chars);
+
+    const size_t b1 = static_cast<size_t>(h1 % kBloomBits);
+    const size_t b2 = static_cast<size_t>(h2 % kBloomBits);
+    const bool bit1 = (gSeenBloomFilter[b1 / 64].load(std::memory_order_relaxed) & (1ULL << (b1 % 64))) != 0;
+    const bool bit2 = (gSeenBloomFilter[b2 / 64].load(std::memory_order_relaxed) & (1ULL << (b2 % 64))) != 0;
+    return (bit1 && bit2) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL
-Java_com_efal_core_bridge_EfalNativeBridge_resetSeenFilter(
+Java_com_efal_core_bridge_EfalNativeBridge_clearSeenHistory(
         JNIEnv* /*env*/,
         jclass /*clazz*/) {
     for (auto& word : gSeenBloomFilter) {
         word.store(0ULL, std::memory_order_relaxed);
     }
+    std::lock_guard<std::mutex> lock(gLruMutex);
+    gLruCursor = 0;
+    gLruCount = 0;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_efal_core_bridge_EfalNativeBridge_getSeenCount(
+        JNIEnv* /*env*/,
+        jclass /*clazz*/) {
+    std::lock_guard<std::mutex> lock(gLruMutex);
+    return static_cast<jint>(gLruCount);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_efal_core_bridge_EfalNativeBridge_nativeDownsampleRgbaDirectBuffer(
+        JNIEnv* env,
+        jclass /*clazz*/,
+        jobject srcBuffer,
+        jint srcW,
+        jint srcH,
+        jobject dstBuffer,
+        jint dstW,
+        jint dstH) {
+    if (!srcBuffer || !dstBuffer || env->ExceptionCheck()) return JNI_FALSE;
+    auto* srcPtr = static_cast<const uint8_t*>(env->GetDirectBufferAddress(srcBuffer));
+    auto* dstPtr = static_cast<uint8_t*>(env->GetDirectBufferAddress(dstBuffer));
+    const jlong srcCap = env->GetDirectBufferCapacity(srcBuffer);
+    const jlong dstCap = env->GetDirectBufferCapacity(dstBuffer);
+
+    const jlong reqSrc = static_cast<jlong>(srcW) * static_cast<jlong>(srcH) * 4L;
+    const jlong reqDst = static_cast<jlong>(dstW) * static_cast<jlong>(dstH) * 4L;
+    if (!srcPtr || !dstPtr || srcCap < reqSrc || dstCap < reqDst) return JNI_FALSE;
+
+    return efal::media::downsampleRgbaBilinear(srcPtr, srcW, srcH, dstPtr, dstW, dstH)
+        ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_efal_core_bridge_EfalNativeBridge_nativeComputeBlurHashPreview(
+        JNIEnv* env,
+        jclass /*clazz*/,
+        jobject srcBuffer,
+        jint srcW,
+        jint srcH,
+        jobject dstBuffer,
+        jint dstW,
+        jint dstH) {
+    if (!srcBuffer || !dstBuffer || env->ExceptionCheck()) return JNI_FALSE;
+    auto* srcPtr = static_cast<const uint8_t*>(env->GetDirectBufferAddress(srcBuffer));
+    auto* dstPtr = static_cast<uint8_t*>(env->GetDirectBufferAddress(dstBuffer));
+    const jlong srcCap = env->GetDirectBufferCapacity(srcBuffer);
+    const jlong dstCap = env->GetDirectBufferCapacity(dstBuffer);
+
+    const jlong reqSrc = static_cast<jlong>(srcW) * static_cast<jlong>(srcH) * 4L;
+    const jlong reqDst = static_cast<jlong>(dstW) * static_cast<jlong>(dstH) * 4L;
+    if (!srcPtr || !dstPtr || srcCap < reqSrc || dstCap < reqDst) return JNI_FALSE;
+
+    return efal::media::computeBlurPreview(srcPtr, srcW, srcH, dstPtr, dstW, dstH)
+        ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jlong JNICALL
+Java_com_efal_core_bridge_EfalNativeBridge_nativeParseFeedPacketHeader(
+        JNIEnv* env,
+        jclass /*clazz*/,
+        jobject packetBuffer) {
+    if (!packetBuffer || env->ExceptionCheck()) return -1L;
+    auto* ptr = static_cast<const uint8_t*>(env->GetDirectBufferAddress(packetBuffer));
+    const jlong cap = env->GetDirectBufferCapacity(packetBuffer);
+    if (!ptr || cap < 16L) return -1L;
+
+    efal::wire::FeedPacketHeader hdr{};
+    if (!efal::wire::parseFeedPacketHeader(ptr, static_cast<size_t>(cap), hdr)) {
+        return -1L;
+    }
+    return (static_cast<jlong>(hdr.itemCount) << 48) | (hdr.serverTimestampMs & 0x0000FFFFFFFFFFFFLL);
 }
 
 JNIEXPORT jstring JNICALL
 Java_com_efal_core_bridge_EfalNativeBridge_getCppEngineVersion(
         JNIEnv* env,
         jclass /*clazz*/) {
-    return env->NewStringUTF("eFal C++20 Media, Ranking & Bloom Engine 2.0");
+    return env->NewStringUTF("eFal C++20 NEON Media, Wire & Bloom Engine 3.0");
 }
 
 }

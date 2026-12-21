@@ -1,36 +1,40 @@
 package com.efal.core.bridge;
 
+import java.nio.ByteBuffer;
+import java.util.concurrent.atomic.AtomicBoolean;
+
 public final class EfalNativeBridge {
-    private static boolean cppLoaded = false;
-    private static boolean rustLoaded = false;
+    private static final AtomicBoolean CPP_READY = new AtomicBoolean(false);
+    private static final AtomicBoolean RUST_READY = new AtomicBoolean(false);
 
     static {
         try {
             System.loadLibrary("efal_cpp");
-            cppLoaded = true;
+            CPP_READY.set(true);
         } catch (UnsatisfiedLinkError ignored) {}
 
         try {
             System.loadLibrary("efal_rust");
-            rustLoaded = true;
+            RUST_READY.set(true);
         } catch (UnsatisfiedLinkError ignored) {}
     }
 
     private EfalNativeBridge() {}
 
     public static boolean isCppReady() {
-        return cppLoaded;
+        return CPP_READY.get();
     }
 
     public static boolean isRustReady() {
-        return rustLoaded;
+        return RUST_READY.get();
     }
 
     public static boolean isEngineReady() {
-        return cppLoaded || rustLoaded;
+        return CPP_READY.get() || RUST_READY.get();
     }
 
-    // C++20 NDK JNI Entry Points
+    // C++20 NDK Entrypoints (libefal_cpp.so)
+    public static native boolean isNeonEnabled();
     public static native double computeFeedScore(long likes, long comments, long ageSeconds);
     public static native double computeAdvancedFeedScore(
             long likes,
@@ -44,13 +48,42 @@ public final class EfalNativeBridge {
     public static native int computeOptimalDecodeHeight(int targetWidthPx, float clampedAspectRatio);
     public static native void markPostSeen(String postId);
     public static native boolean hasSeenPost(String postId);
-    public static native void resetSeenFilter();
+    public static native void clearSeenHistory();
+    public static native int getSeenCount();
+    public static native boolean nativeDownsampleRgbaDirectBuffer(
+            ByteBuffer srcBuffer,
+            int srcW,
+            int srcH,
+            ByteBuffer dstBuffer,
+            int dstW,
+            int dstH
+    );
+    public static native boolean nativeComputeBlurHashPreview(
+            ByteBuffer srcBuffer,
+            int srcW,
+            int srcH,
+            ByteBuffer dstBuffer,
+            int dstW,
+            int dstH
+    );
+    public static native long nativeParseFeedPacketHeader(ByteBuffer packetBuffer);
     public static native String getCppEngineVersion();
 
-    // Rust JNI Entry Points
+    // Rust JNI Entrypoints (libefal_rust.so)
     public static native String encodePaginationCursor(long timestamp, String postId);
-    public static native boolean verifyPaginationCursor(String cursor);
+    public static native boolean verifyPaginationCursor(String cursorToken);
+    public static native String decodeCursorPostId(String cursorToken);
+    public static native double computeRustRankScore(
+            long likes,
+            long comments,
+            long shares,
+            double watchRatio,
+            boolean isVerified,
+            long ageSeconds,
+            double affinityWeight
+    );
     public static native String computeContentFingerprint(String payload);
     public static native boolean validateActionBurst(long lastActionMs, long nowMs, long minIntervalMs);
+    public static native boolean checkRateLimit(int actionType, long nowMs);
     public static native String getRustEngineVersion();
 }
