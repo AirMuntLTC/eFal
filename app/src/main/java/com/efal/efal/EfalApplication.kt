@@ -1,12 +1,14 @@
 package com.efal.efal
 
 import android.app.Application
+import android.graphics.Bitmap
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.bitmapConfig
 import com.efal.core.bridge.DirectBufferPool
 import com.efal.core.bridge.EfalNativeBridge
 import okhttp3.ConnectionPool
@@ -44,17 +46,13 @@ class EfalApplication : Application(), SingletonImageLoader.Factory {
                     .maxSizeBytes(DISK_CACHE_BYTES)
                     .build()
             }
-            .allowRgb565(true)
+            .bitmapConfig(Bitmap.Config.RGB_565)
             .components {
                 add(OkHttpNetworkFetcherFactory(callFactory = { sharedHttpClient }))
             }
             .build()
     }
 
-    /**
-     * Loads libefal_cpp / libefal_rust and touches the 4 MB direct-buffer tier
-     * off the main thread, so the first feed frame does not pay for them.
-     */
     private fun warmNativeEnginesOnBackground() {
         Thread({
             EfalNativeBridge.isEngineReady()
