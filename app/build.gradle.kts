@@ -62,4 +62,5 @@ dependencies {
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.0.2")
     implementation("androidx.media3:media3-exoplayer:1.4.1")
     implementation("androidx.media3:media3-ui:1.4.1")
+    implementation("androidx.media3:media3-datasource:1.4.1")
 }

@@ -10,7 +10,7 @@ object EfalColors {
     val PrimaryBackground = Color(0xFFFFFFFF)
     val SecondarySurface = Color(0xFFEFEFEF)
     val ElevatedSheet = Color(0xFFFFFFFF)
-    val PrimaryText = Color(0xFF0C1014)
+    val PrimaryText = Color(0xFF000000)
     val SecondaryText = Color(0xFF737373)
     val MutedText = Color(0xFF8E8E8E)
     val HairlineDivider = Color(0xFFDBDBDB)

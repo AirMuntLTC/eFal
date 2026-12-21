@@ -16,8 +16,9 @@ data class FeedPost(
     val timeAgo: String,
     val ageSeconds: Long,
     val caption: String,
-    val mediaUrl: String,
+    val mediaUrls: List<String>,
     val isVideo: Boolean,
+    val aspectRatio: Float = 0.8f, // 4:5 default Instagram portrait ratio
     val initialLikes: Int,
     val commentsCount: Int
 )
