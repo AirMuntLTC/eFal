@@ -54,12 +54,12 @@ fun FeedScreen(
         posts.sortedByDescending { post ->
             val seenPenalty = if (EfalNativeBridge.isCppReady() && EfalNativeBridge.hasSeenPost(post.id)) 0.65 else 1.0
             val score = EngineDiagnostics.rankPostSafe(
-                likes = post.initialLikes.toLong(),
-                comments = post.commentsCount.toLong(),
-                shares = (post.commentsCount / 2).toLong(),
-                watchRatio = if (post.isVideo) 0.85 else 0.50,
-                verified = post.verified,
-                ageSeconds = post.ageSeconds
+                post.initialLikes.toLong(),
+                post.commentsCount.toLong(),
+                (post.commentsCount / 2).toLong(),
+                if (post.isVideo) 0.85 else 0.50,
+                post.verified,
+                post.ageSeconds
             )
             score * seenPenalty
         }
