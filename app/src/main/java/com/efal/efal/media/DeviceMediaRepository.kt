@@ -22,8 +22,8 @@ data class GalleryMediaItem(
 ) {
     val formattedDuration: String
         get() {
-            if (!isVideo || durationMs <= 0L) return ""
-            val totalSec = durationMs / 1000L
+            if (!isVideo) return ""
+            val totalSec = (durationMs / 1000L).coerceAtLeast(0L)
             val mins = totalSec / 60L
             val secs = totalSec % 60L
             return String.format(Locale.US, "%d:%02d", mins, secs)
@@ -37,71 +37,86 @@ object DeviceMediaRepository {
         limit: Int = 300
     ): List<GalleryMediaItem> = withContext(Dispatchers.IO) {
         val resolver = context.applicationContext.contentResolver
-        val items = ArrayList<GalleryMediaItem>(minOf(limit, 128))
+        val combined = ArrayList<GalleryMediaItem>(minOf(limit, 160))
 
-        val collection: Uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
+        val imageUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
         } else {
-            MediaStore.Files.getContentUri("external")
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        }
+        val videoUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+        } else {
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI
         }
 
-        val projection = arrayOf(
-            MediaStore.Files.FileColumns._ID,
-            MediaStore.Files.FileColumns.MEDIA_TYPE,
-            MediaStore.Video.VideoColumns.DURATION,
-            MediaStore.MediaColumns.WIDTH,
-            MediaStore.MediaColumns.HEIGHT,
-            MediaStore.MediaColumns.DATE_ADDED
+        val imageProjection = arrayOf(
+            MediaStore.Images.Media._ID,
+            MediaStore.Images.Media.WIDTH,
+            MediaStore.Images.Media.HEIGHT,
+            MediaStore.Images.Media.DATE_ADDED
         )
-
-        val selection = "${MediaStore.Files.FileColumns.MEDIA_TYPE}=? OR ${MediaStore.Files.FileColumns.MEDIA_TYPE}=?"
-        val selectionArgs = arrayOf(
-            MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE.toString(),
-            MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO.toString()
+        val videoProjection = arrayOf(
+            MediaStore.Video.Media._ID,
+            MediaStore.Video.Media.DURATION,
+            MediaStore.Video.Media.WIDTH,
+            MediaStore.Video.Media.HEIGHT,
+            MediaStore.Video.Media.DATE_ADDED
         )
         val sortOrder = "${MediaStore.MediaColumns.DATE_ADDED} DESC"
 
         try {
-            resolver.query(collection, projection, selection, selectionArgs, sortOrder)?.use { cursor ->
-                val idCol = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns._ID)
-                val typeCol = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.MEDIA_TYPE)
-                val durCol = cursor.getColumnIndex(MediaStore.Video.VideoColumns.DURATION)
-                val wCol = cursor.getColumnIndex(MediaStore.MediaColumns.WIDTH)
-                val hCol = cursor.getColumnIndex(MediaStore.MediaColumns.HEIGHT)
-                val dateCol = cursor.getColumnIndex(MediaStore.MediaColumns.DATE_ADDED)
-
-                while (cursor.moveToNext() && items.size < limit) {
+            resolver.query(imageUri, imageProjection, null, null, sortOrder)?.use { cursor ->
+                val idCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+                val wCol = cursor.getColumnIndex(MediaStore.Images.Media.WIDTH)
+                val hCol = cursor.getColumnIndex(MediaStore.Images.Media.HEIGHT)
+                val dCol = cursor.getColumnIndex(MediaStore.Images.Media.DATE_ADDED)
+                var count = 0
+                while (cursor.moveToNext() && count < limit) {
                     val id = cursor.getLong(idCol)
-                    val mediaType = cursor.getInt(typeCol)
-                    val isVideo = mediaType == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO
-
-                    val baseUri = if (isVideo) {
-                        MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-                    } else {
-                        MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-                    }
-                    val contentUri = ContentUris.withAppendedId(baseUri, id)
-                    val duration = if (durCol >= 0) cursor.getLong(durCol) else 0L
-                    val width = if (wCol >= 0) cursor.getInt(wCol) else 1080
-                    val height = if (hCol >= 0) cursor.getInt(hCol) else 1350
-                    val dateAdded = if (dateCol >= 0) cursor.getLong(dateCol) else 0L
-
-                    items.add(
+                    combined.add(
                         GalleryMediaItem(
                             id = id,
-                            uri = contentUri,
-                            isVideo = isVideo,
-                            durationMs = duration,
-                            width = width,
-                            height = height,
-                            dateAddedSec = dateAdded
+                            uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id),
+                            isVideo = false,
+                            durationMs = 0L,
+                            width = if (wCol >= 0) cursor.getInt(wCol) else 1080,
+                            height = if (hCol >= 0) cursor.getInt(hCol) else 1350,
+                            dateAddedSec = if (dCol >= 0) cursor.getLong(dCol) else 0L
                         )
                     )
+                    count++
                 }
             }
-        } catch (_: SecurityException) {
-            return@withContext emptyList()
-        }
-        items
+        } catch (_: SecurityException) {}
+
+        try {
+            resolver.query(videoUri, videoProjection, null, null, sortOrder)?.use { cursor ->
+                val idCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
+                val durCol = cursor.getColumnIndex(MediaStore.Video.Media.DURATION)
+                val wCol = cursor.getColumnIndex(MediaStore.Video.Media.WIDTH)
+                val hCol = cursor.getColumnIndex(MediaStore.Video.Media.HEIGHT)
+                val dCol = cursor.getColumnIndex(MediaStore.Video.Media.DATE_ADDED)
+                var count = 0
+                while (cursor.moveToNext() && count < limit) {
+                    val id = cursor.getLong(idCol)
+                    combined.add(
+                        GalleryMediaItem(
+                            id = -id - 1L,
+                            uri = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id),
+                            isVideo = true,
+                            durationMs = if (durCol >= 0) cursor.getLong(durCol) else 0L,
+                            width = if (wCol >= 0) cursor.getInt(wCol) else 1080,
+                            height = if (hCol >= 0) cursor.getInt(hCol) else 1920,
+                            dateAddedSec = if (dCol >= 0) cursor.getLong(dCol) else 0L
+                        )
+                    )
+                    count++
+                }
+            }
+        } catch (_: SecurityException) {}
+
+        combined.sortByDescending { it.dateAddedSec }
+        if (combined.size > limit) combined.subList(0, limit) else combined
     }
 }

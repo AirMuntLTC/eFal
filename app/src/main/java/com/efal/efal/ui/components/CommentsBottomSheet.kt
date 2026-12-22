@@ -7,11 +7,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -20,8 +23,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
@@ -31,25 +39,23 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
 import com.efal.efal.R
 import com.efal.efal.data.model.CommentReply
 import com.efal.efal.data.model.FeedPost
 import com.efal.efal.data.model.PostComment
 import com.efal.efal.data.model.UserProfile
 import com.efal.efal.engine.EfalEngine
+import com.efal.efal.media.GiphyGifItem
+import com.efal.efal.media.GiphyRepository
 import com.efal.efal.ui.theme.EfalColors
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private data class ReplyingTarget(
     val commentId: String,
     val targetHandle: String
-)
-
-private val QuickGifPresets = listOf(
-    "Reaction GIF",
-    "Applause GIF",
-    "Fire 120FPS GIF",
-    "Mind Blown GIF",
-    "Heart Eyes GIF"
 )
 
 @Composable
@@ -57,20 +63,46 @@ fun CommentsBottomSheet(
     post: FeedPost,
     comments: List<PostComment>,
     currentUser: UserProfile,
-    onAddComment: (postId: String, text: String, gifLabel: String?) -> Unit,
-    onAddReply: (postId: String, commentId: String, text: String, gifLabel: String?) -> Unit,
+    onAddComment: (postId: String, text: String, gifLabel: String?, gifUrl: String?) -> Unit,
+    onAddReply: (postId: String, commentId: String, text: String, gifLabel: String?, gifUrl: String?) -> Unit,
     onToggleCommentLike: (postId: String, commentId: String, replyId: String?) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+
     var draftText by remember(post.id) { mutableStateOf("") }
     var replyingTo by remember(post.id) { mutableStateOf<ReplyingTarget?>(null) }
-    var showGifTray by remember(post.id) { mutableStateOf(false) }
+    var showGifPicker by remember(post.id) { mutableStateOf(false) }
+    var gifSearchQuery by remember(post.id) { mutableStateOf("") }
+    var gifResults by remember(post.id) { mutableStateOf<List<GiphyGifItem>>(emptyList()) }
+    var isLoadingGifs by remember(post.id) { mutableStateOf(false) }
+    var cachingGifId by remember(post.id) { mutableStateOf<String?>(null) }
 
-    EfalBottomSheet(onDismissRequest = onDismiss) {
+    LaunchedEffect(showGifPicker, gifSearchQuery) {
+        if (!showGifPicker) return@LaunchedEffect
+        isLoadingGifs = true
+        if (gifSearchQuery.isNotBlank()) {
+            delay(250L)
+        }
+        gifResults = if (gifSearchQuery.isBlank()) {
+            GiphyRepository.fetchTrending(limit = 24)
+        } else {
+            GiphyRepository.search(gifSearchQuery, limit = 24)
+        }
+        isLoadingGifs = false
+    }
+
+    EfalBottomSheet(
+        onDismissRequest = onDismiss,
+        skipPartiallyExpanded = true
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.84f)
+                .fillMaxHeight(0.92f)
                 .navigationBarsPadding()
                 .imePadding()
         ) {
@@ -167,58 +199,9 @@ fun CommentsBottomSheet(
                 }
             }
 
-            AnimatedVisibility(visible = showGifTray) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(EfalColors.PrimaryBackground)
-                ) {
-                    HorizontalDivider(thickness = 0.5.dp, color = EfalColors.HairlineDivider)
-                    LazyRow(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 8.dp),
-                        contentPadding = PaddingValues(horizontal = 14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(QuickGifPresets, key = { it }) { preset ->
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(EfalColors.SecondarySurface)
-                                    .border(0.5.dp, EfalColors.HairlineDivider, RoundedCornerShape(14.dp))
-                                    .clickable {
-                                        val activeTarget = replyingTo
-                                        if (activeTarget != null) {
-                                            onAddReply(post.id, activeTarget.commentId, "", preset)
-                                            replyingTo = null
-                                        } else {
-                                            onAddComment(post.id, "", preset)
-                                        }
-                                        showGifTray = false
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_gif),
-                                    contentDescription = null,
-                                    tint = EfalColors.PrimaryText,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = preset,
-                                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 12.sp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
             HorizontalDivider(thickness = 0.5.dp, color = EfalColors.HairlineDivider)
 
+            // Rounded Comment Composer Bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -269,28 +252,42 @@ fun CommentsBottomSheet(
                             textStyle = MaterialTheme.typography.bodyLarge,
                             cursorBrush = SolidColor(EfalColors.BrandAccent),
                             maxLines = 4,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onFocusChanged { state ->
+                                    if (state.isFocused && showGifPicker) {
+                                        showGifPicker = false
+                                    }
+                                }
                         )
                     }
 
                     Spacer(modifier = Modifier.width(6.dp))
 
+                    // Custom XML GIF Icon Button: hides keyboard and opens Giphy Picker in its place
                     Box(
                         modifier = Modifier
                             .size(30.dp)
                             .clip(CircleShape)
-                            .background(if (showGifTray) EfalColors.PrimaryBackground else Color.Transparent)
+                            .background(if (showGifPicker) EfalColors.PrimaryBackground else Color.Transparent)
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
-                                onClick = { showGifTray = !showGifTray }
+                                onClick = {
+                                    val nextState = !showGifPicker
+                                    if (nextState) {
+                                        keyboardController?.hide()
+                                        focusManager.clearFocus()
+                                    }
+                                    showGifPicker = nextState
+                                }
                             ),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_gif),
                             contentDescription = "GIF",
-                            tint = if (showGifTray) EfalColors.BrandAccent else EfalColors.PrimaryText,
+                            tint = if (showGifPicker) EfalColors.BrandAccent else EfalColors.PrimaryText,
                             modifier = Modifier.size(21.dp)
                         )
                     }
@@ -310,13 +307,13 @@ fun CommentsBottomSheet(
                                         if (clean.isNotEmpty()) {
                                             val activeTarget = replyingTo
                                             if (activeTarget != null) {
-                                                onAddReply(post.id, activeTarget.commentId, clean, null)
+                                                onAddReply(post.id, activeTarget.commentId, clean, null, null)
                                                 replyingTo = null
                                             } else {
-                                                onAddComment(post.id, clean, null)
+                                                onAddComment(post.id, clean, null, null)
                                             }
                                             draftText = ""
-                                            showGifTray = false
+                                            showGifPicker = false
                                         }
                                     }
                                 ),
@@ -328,6 +325,144 @@ fun CommentsBottomSheet(
                                 tint = Color.White,
                                 modifier = Modifier.size(16.dp)
                             )
+                        }
+                    }
+                }
+            }
+
+            // Inline Giphy Picker Panel (replaces keyboard when GIF button is tapped)
+            AnimatedVisibility(visible = showGifPicker) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(268.dp)
+                        .background(EfalColors.PrimaryBackground)
+                ) {
+                    HorizontalDivider(thickness = 0.5.dp, color = EfalColors.HairlineDivider)
+
+                    // Giphy Search Input Bar
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(EfalColors.SecondarySurface)
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_search),
+                            contentDescription = null,
+                            tint = EfalColors.SecondaryText,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            if (gifSearchQuery.isEmpty()) {
+                                Text(
+                                    text = "Search GIPHY...",
+                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                        color = EfalColors.SecondaryText
+                                    ),
+                                    maxLines = 1
+                                )
+                            }
+                            BasicTextField(
+                                value = gifSearchQuery,
+                                onValueChange = { gifSearchQuery = it },
+                                textStyle = MaterialTheme.typography.bodyLarge,
+                                cursorBrush = SolidColor(EfalColors.BrandAccent),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        if (gifSearchQuery.isNotEmpty()) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_close),
+                                contentDescription = null,
+                                tint = EfalColors.SecondaryText,
+                                modifier = Modifier
+                                    .size(15.dp)
+                                    .clickable { gifSearchQuery = "" }
+                            )
+                        }
+                    }
+
+                    if (isLoadingGifs && gifResults.isEmpty()) {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(
+                                color = EfalColors.BrandAccent,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    } else {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(3),
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            items(gifResults, key = { it.id }) { gif ->
+                                val isCachingThis = cachingGifId == gif.id
+                                val gifReq = remember(gif.previewUrl) {
+                                    ImageRequest.Builder(context)
+                                        .data(gif.previewUrl)
+                                        .size(280)
+                                        .build()
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .aspectRatio(1.15f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(EfalColors.SecondarySurface)
+                                        .clickable(enabled = cachingGifId == null) {
+                                            cachingGifId = gif.id
+                                            scope.launch {
+                                                val cachedUri = GiphyRepository.cacheGifBeforeSend(context, gif)
+                                                val activeTarget = replyingTo
+                                                if (activeTarget != null) {
+                                                    onAddReply(post.id, activeTarget.commentId, "", gif.title, cachedUri)
+                                                    replyingTo = null
+                                                } else {
+                                                    onAddComment(post.id, "", gif.title, cachedUri)
+                                                }
+                                                cachingGifId = null
+                                                showGifPicker = false
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    AsyncImage(
+                                        model = gifReq,
+                                        contentDescription = gif.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    if (isCachingThis) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .background(Color(0x88000000)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            CircularProgressIndicator(
+                                                color = Color.White,
+                                                strokeWidth = 2.dp,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -399,9 +534,9 @@ private fun CommentThreadItem(
                     )
                 }
 
-                if (!comment.gifLabel.isNullOrBlank()) {
+                if (!comment.gifUrl.isNullOrBlank() || !comment.gifLabel.isNullOrBlank()) {
                     Spacer(modifier = Modifier.height(6.dp))
-                    GifAttachmentPill(label = comment.gifLabel)
+                    GifAttachmentBubble(gifUrl = comment.gifUrl, label = comment.gifLabel)
                 }
 
                 Spacer(modifier = Modifier.height(6.dp))
@@ -562,9 +697,9 @@ private fun ReplyItemRow(
                 )
             }
 
-            if (!reply.gifLabel.isNullOrBlank()) {
+            if (!reply.gifUrl.isNullOrBlank() || !reply.gifLabel.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(6.dp))
-                GifAttachmentPill(label = reply.gifLabel)
+                GifAttachmentBubble(gifUrl = reply.gifUrl, label = reply.gifLabel)
             }
 
             Spacer(modifier = Modifier.height(5.dp))
@@ -612,28 +747,53 @@ private fun ReplyItemRow(
 }
 
 @Composable
-private fun GifAttachmentPill(label: String) {
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(EfalColors.SecondarySurface)
-            .border(0.5.dp, EfalColors.HairlineDivider, RoundedCornerShape(10.dp))
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            painter = painterResource(R.drawable.ic_gif),
-            contentDescription = null,
-            tint = EfalColors.PrimaryText,
-            modifier = Modifier.size(16.dp)
-        )
-        Spacer(modifier = Modifier.width(6.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium.copy(
-                color = EfalColors.PrimaryText,
-                fontWeight = FontWeight.SemiBold
+private fun GifAttachmentBubble(gifUrl: String?, label: String?) {
+    val context = LocalContext.current
+    if (!gifUrl.isNullOrBlank()) {
+        val model = remember(gifUrl) {
+            ImageRequest.Builder(context)
+                .data(gifUrl)
+                .size(420)
+                .build()
+        }
+        Box(
+            modifier = Modifier
+                .width(164.dp)
+                .height(126.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(EfalColors.SecondarySurface)
+                .border(0.5.dp, EfalColors.HairlineDivider, RoundedCornerShape(12.dp))
+        ) {
+            AsyncImage(
+                model = model,
+                contentDescription = label ?: "GIF",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
             )
-        )
+        }
+    } else if (!label.isNullOrBlank()) {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(EfalColors.SecondarySurface)
+                .border(0.5.dp, EfalColors.HairlineDivider, RoundedCornerShape(10.dp))
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_gif),
+                contentDescription = null,
+                tint = EfalColors.PrimaryText,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    color = EfalColors.PrimaryText,
+                    fontWeight = FontWeight.SemiBold
+                )
+            )
+        }
     }
 }

@@ -27,6 +27,7 @@ data class CommentReply(
     val timeAgo: String,
     val text: String,
     val gifLabel: String? = null,
+    val gifUrl: String? = null,
     val likesCount: Int = 0,
     val isLiked: Boolean = false
 )
@@ -42,6 +43,7 @@ data class PostComment(
     val timeAgo: String,
     val text: String,
     val gifLabel: String? = null,
+    val gifUrl: String? = null,
     val likesCount: Int = 0,
     val isLiked: Boolean = false,
     val replies: List<CommentReply> = emptyList()

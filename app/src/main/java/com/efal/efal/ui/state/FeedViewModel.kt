@@ -116,9 +116,9 @@ class FeedViewModel : ViewModel() {
         savedIds.update { saved -> if (postId in saved) saved - postId else saved + postId }
     }
 
-    fun addComment(postId: String, rawText: String, gifLabel: String? = null) {
+    fun addComment(postId: String, rawText: String, gifLabel: String? = null, gifUrl: String? = null) {
         val cleanText = rawText.trim()
-        val hasGif = !gifLabel.isNullOrBlank()
+        val hasGif = !gifLabel.isNullOrBlank() || !gifUrl.isNullOrBlank()
         if (!EfalEngine.isValidComment(cleanText, hasGif)) return
         val now = System.currentTimeMillis()
         if (!EfalEngine.canSubmitComment(lastCommentSubmitMs, now)) return
@@ -134,6 +134,7 @@ class FeedViewModel : ViewModel() {
             timeAgo = "Just now",
             text = cleanText,
             gifLabel = gifLabel,
+            gifUrl = gifUrl,
             likesCount = 0,
             isLiked = false,
             replies = emptyList()
@@ -148,9 +149,9 @@ class FeedViewModel : ViewModel() {
         }
     }
 
-    fun addReply(postId: String, commentId: String, rawText: String, gifLabel: String? = null) {
+    fun addReply(postId: String, commentId: String, rawText: String, gifLabel: String? = null, gifUrl: String? = null) {
         val cleanText = rawText.trim()
-        val hasGif = !gifLabel.isNullOrBlank()
+        val hasGif = !gifLabel.isNullOrBlank() || !gifUrl.isNullOrBlank()
         if (!EfalEngine.isValidComment(cleanText, hasGif)) return
         val now = System.currentTimeMillis()
         if (!EfalEngine.canSubmitComment(lastCommentSubmitMs, now)) return
@@ -165,6 +166,7 @@ class FeedViewModel : ViewModel() {
             timeAgo = "Just now",
             text = cleanText,
             gifLabel = gifLabel,
+            gifUrl = gifUrl,
             likesCount = 0,
             isLiked = false
         )
@@ -292,7 +294,9 @@ class FeedViewModel : ViewModel() {
 
     private fun rank(list: List<FeedPost>): List<FeedPost> {
         if (list.isEmpty()) return list
-        val inputs = list.map { post ->
+        val (created, existing) = list.partition { it.id.startsWith("p_") }
+        if (existing.isEmpty()) return created
+        val inputs = existing.map { post ->
             RankInput(
                 id = post.id,
                 likes = post.initialLikes.toLong(),
@@ -304,8 +308,8 @@ class FeedViewModel : ViewModel() {
             )
         }
         val order = EfalEngine.rankedIds(inputs)
-        val byId = list.associateBy { it.id }
-        return order.mapNotNull { byId[it] }
+        val byId = existing.associateBy { it.id }
+        return created + order.mapNotNull { byId[it] }
     }
 
     private fun syncFeedIndex(list: List<FeedPost>) {

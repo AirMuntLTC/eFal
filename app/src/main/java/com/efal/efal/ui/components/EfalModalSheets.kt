@@ -20,10 +20,15 @@ import com.efal.efal.ui.theme.EfalColors
 @Composable
 fun EfalBottomSheet(
     onDismissRequest: () -> Unit,
+    skipPartiallyExpanded: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = skipPartiallyExpanded
+    )
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
+        sheetState = sheetState,
         containerColor = EfalColors.ElevatedSheet,
         shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
         dragHandle = {

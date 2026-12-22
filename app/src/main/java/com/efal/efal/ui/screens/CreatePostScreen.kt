@@ -28,6 +28,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.view.TextureView
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.core.content.ContextCompat
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
@@ -198,20 +203,42 @@ fun CreatePostScreen(
                 contentAlignment = Alignment.Center
             ) {
                 if (focusedPreview != null) {
-                    val previewReq = remember(focusedPreview.uri) {
-                        ImageRequest.Builder(context)
-                            .data(focusedPreview.uri)
-                            .videoFrameMicros(0L)
-                            .size(320)
-                            .crossfade(true)
-                            .build()
+                    if (focusedPreview.isVideo) {
+                        val previewPlayer = remember(focusedPreview.uri) {
+                            ExoPlayer.Builder(context).build().apply {
+                                setMediaItem(MediaItem.fromUri(focusedPreview.uri))
+                                repeatMode = Player.REPEAT_MODE_ONE
+                                volume = 0f
+                                playWhenReady = true
+                                prepare()
+                            }
+                        }
+                        DisposableEffect(previewPlayer) {
+                            onDispose { previewPlayer.release() }
+                        }
+                        AndroidView(
+                            factory = { ctx ->
+                                TextureView(ctx).also { previewPlayer.setVideoTextureView(it) }
+                            },
+                            update = { previewPlayer.setVideoTextureView(it) },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        val previewReq = remember(focusedPreview.uri) {
+                            ImageRequest.Builder(context)
+                                .data(focusedPreview.uri)
+                                .videoFrameMicros(0L)
+                                .size(320)
+                                .crossfade(true)
+                                .build()
+                        }
+                        AsyncImage(
+                            model = previewReq,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
                     }
-                    AsyncImage(
-                        model = previewReq,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
                     if (selectedItems.size > 1) {
                         Box(
                             modifier = Modifier

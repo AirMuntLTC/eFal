@@ -208,11 +208,11 @@ fun EfalAppRoot(viewModel: FeedViewModel) {
             post = targetPost,
             comments = uiState.commentsByPost[targetPost.id].orEmpty(),
             currentUser = currentUser,
-            onAddComment = { postId, text, gifLabel ->
-                viewModel.addComment(postId, text, gifLabel)
+            onAddComment = { postId, text, gifLabel, gifUrl ->
+                viewModel.addComment(postId, text, gifLabel, gifUrl)
             },
-            onAddReply = { postId, commentId, text, gifLabel ->
-                viewModel.addReply(postId, commentId, text, gifLabel)
+            onAddReply = { postId, commentId, text, gifLabel, gifUrl ->
+                viewModel.addReply(postId, commentId, text, gifLabel, gifUrl)
             },
             onToggleCommentLike = { postId, commentId, replyId ->
                 viewModel.toggleCommentLike(postId, commentId, replyId)

@@ -9,6 +9,9 @@ import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.bitmapConfig
+import android.os.Build
+import coil3.gif.AnimatedImageDecoder
+import coil3.gif.GifDecoder
 import coil3.video.VideoFrameDecoder
 import com.efal.core.bridge.DirectBufferPool
 import com.efal.core.bridge.EfalNativeBridge
@@ -51,6 +54,11 @@ class EfalApplication : Application(), SingletonImageLoader.Factory {
             .components {
                 add(OkHttpNetworkFetcherFactory(callFactory = { sharedHttpClient }))
                 add(VideoFrameDecoder.Factory())
+                if (Build.VERSION.SDK_INT >= 28) {
+                    add(AnimatedImageDecoder.Factory())
+                } else {
+                    add(GifDecoder.Factory())
+                }
             }
             .build()
     }
