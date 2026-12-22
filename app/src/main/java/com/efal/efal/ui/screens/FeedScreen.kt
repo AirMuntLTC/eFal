@@ -247,14 +247,7 @@ private fun InstagramFeedPostItem(
             )
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = onCommentClick
-                    )
-                ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = post.handle.removePrefix("@"),
                         style = MaterialTheme.typography.titleMedium,
@@ -339,7 +332,14 @@ private fun InstagramFeedPostItem(
                     )
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onCommentClick
+                    )
+                ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_comment),
                         contentDescription = stringResource(R.string.action_comment),
