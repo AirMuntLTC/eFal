@@ -32,14 +32,18 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.efal.efal.R
+import com.efal.efal.data.model.PostMediaItem
 import com.efal.efal.ui.theme.EfalColors
 import kotlinx.coroutines.delay
 
 @Composable
-fun InstagramPhotoCarousel(
-    mediaUrls: List<String>,
+fun InstagramMediaCarousel(
+    postId: String,
+    mediaItems: List<PostMediaItem>,
     aspectRatio: Float,
     pagerState: PagerState,
+    isPostVisible: Boolean,
+    playerPool: FeedVideoPlayerPool,
     onDoubleTapLike: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -53,9 +57,8 @@ fun InstagramPhotoCarousel(
         label = "carouselHeartBurst"
     )
 
-    // Show 1/N pill on launch and on every swipe, then fade out after 3000ms
     LaunchedEffect(pagerState.currentPage) {
-        if (mediaUrls.size > 1) {
+        if (mediaItems.size > 1) {
             showBadge = true
             delay(3000L)
             showBadge = false
@@ -72,7 +75,7 @@ fun InstagramPhotoCarousel(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .aspectRatio(aspectRatio)
+            .aspectRatio(aspectRatio.coerceIn(0.8f, 1.91f))
             .background(EfalColors.SecondarySurface)
             .pointerInput(Unit) {
                 detectTapGestures(
@@ -88,23 +91,38 @@ fun InstagramPhotoCarousel(
             beyondViewportPageCount = 1,
             modifier = Modifier.fillMaxSize()
         ) { page ->
-            val model = remember(mediaUrls[page]) {
-                ImageRequest.Builder(context)
-                    .data(mediaUrls[page])
-                    .size(1080)
-                    .crossfade(true)
-                    .build()
+            val item = mediaItems[page]
+            if (item.isVideo) {
+                InstagramVideoMedia(
+                    postId = "${postId}_page_$page",
+                    videoUrl = item.url,
+                    thumbnailUrl = item.thumbnailUrl ?: item.url,
+                    aspectRatio = aspectRatio,
+                    isCurrentlyVisible = isPostVisible && pagerState.currentPage == page,
+                    playerPool = playerPool,
+                    onDoubleTapLike = {
+                        showHeartBurst = true
+                        onDoubleTapLike()
+                    }
+                )
+            } else {
+                val model = remember(item.url) {
+                    ImageRequest.Builder(context)
+                        .data(item.url)
+                        .size(1080)
+                        .crossfade(true)
+                        .build()
+                }
+                AsyncImage(
+                    model = model,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
             }
-            AsyncImage(
-                model = model,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
         }
 
-        // Top-Right Fading 1/N Pill Badge
-        if (mediaUrls.size > 1) {
+        if (mediaItems.size > 1) {
             AnimatedVisibility(
                 visible = showBadge,
                 enter = fadeIn(),
@@ -120,7 +138,7 @@ fun InstagramPhotoCarousel(
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = "${pagerState.currentPage + 1}/${mediaUrls.size}",
+                        text = "${pagerState.currentPage + 1}/${mediaItems.size}",
                         color = Color.White,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
@@ -129,7 +147,6 @@ fun InstagramPhotoCarousel(
             }
         }
 
-        // Double-Tap Spring Heart Burst
         if (heartScale > 0.01f) {
             Icon(
                 painter = painterResource(R.drawable.ic_heart_filled),

@@ -1,3 +1,4 @@
+mod comment_store;
 mod cursor;
 mod feed_index;
 mod ranking;
@@ -364,4 +365,99 @@ pub extern "system" fn Java_com_efal_core_bridge_EfalNativeBridge_formatCompactC
         to_jstring(&env, &formatted)
     }));
     result.unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_efal_core_bridge_EfalNativeBridge_nativeUpsertComment(
+    mut env: JNIEnv,
+    _class: JClass,
+    post_id: JString,
+    comment_id: JString,
+    likes: jlong,
+    replies_count: jlong,
+    is_verified: jboolean,
+    timestamp_ms: jlong,
+) {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        let pid = read_jstring(&mut env, &post_id);
+        let cid = read_jstring(&mut env, &comment_id);
+        if !pid.is_empty() && !cid.is_empty() {
+            comment_store::store().upsert(
+                &pid,
+                &cid,
+                likes,
+                replies_count,
+                is_verified == JNI_TRUE,
+                timestamp_ms,
+            );
+        }
+    }));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_efal_core_bridge_EfalNativeBridge_nativeToggleCommentLike(
+    mut env: JNIEnv,
+    _class: JClass,
+    target_id: JString,
+) -> jlong {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let tid = read_jstring(&mut env, &target_id);
+        if tid.is_empty() {
+            return 0i64;
+        }
+        let (liked, count) = comment_store::store().toggle_like(&tid);
+        let flag = if liked { 1i64 << 62 } else { 0i64 };
+        flag | (count.max(0) & 0x3FFF_FFFF_FFFF_FFFF)
+    }));
+    result.unwrap_or(0)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_efal_core_bridge_EfalNativeBridge_nativeRankCommentIds(
+    mut env: JNIEnv,
+    _class: JClass,
+    candidate_ids: JObjectArray,
+    now_ms: jlong,
+) -> jobjectArray {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let n = match env.get_array_length(&candidate_ids) {
+            Ok(v) => v.max(0) as usize,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        if n == 0 || n > FEED_BATCH_LIMIT {
+            return std::ptr::null_mut();
+        }
+        let Some(ids) = read_string_array(&mut env, &candidate_ids, n) else {
+            return std::ptr::null_mut();
+        };
+        let order = comment_store::store().rank_indices(&ids, now_ms);
+        let out = match env.new_object_array(order.len() as jsize, "java/lang/String", JObject::null()) {
+            Ok(arr) => arr,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        for (slot, idx) in order.iter().enumerate() {
+            let js = match env.new_string(&ids[*idx]) {
+                Ok(s) => s,
+                Err(_) => return std::ptr::null_mut(),
+            };
+            if env.set_object_array_element(&out, slot as jsize, &js).is_err() {
+                return std::ptr::null_mut();
+            }
+        }
+        out.into_raw()
+    }));
+    result.unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_efal_core_bridge_EfalNativeBridge_nativeGetPostCommentCount(
+    mut env: JNIEnv,
+    _class: JClass,
+    post_id: JString,
+) -> jint {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let pid = read_jstring(&mut env, &post_id);
+        comment_store::store().count_for_post(&pid)
+    }));
+    result.unwrap_or(0)
 }

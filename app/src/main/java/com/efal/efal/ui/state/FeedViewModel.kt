@@ -4,7 +4,9 @@ import android.util.Base64
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import com.efal.core.bridge.EfalNativeBridge
+import com.efal.efal.data.model.CommentReply
 import com.efal.efal.data.model.FeedPost
+import com.efal.efal.data.model.PostComment
 import com.efal.efal.data.model.StoryItem
 import com.efal.efal.data.model.UserProfile
 import com.efal.efal.engine.EfalEngine
@@ -32,7 +34,8 @@ data class FeedUiState(
     val rankedPosts: List<FeedPost>,
     val stories: List<StoryItem>,
     val savedPostIds: Set<String>,
-    val currentUser: UserProfile
+    val currentUser: UserProfile,
+    val commentsByPost: Map<String, List<PostComment>>
 )
 
 private const val FEED_INDEX_CHUNK = 128
@@ -46,18 +49,26 @@ class FeedViewModel : ViewModel() {
     private val rankedPosts = MutableStateFlow(SeedData.posts)
     private val savedIds = MutableStateFlow(setOf("p2"))
     private val currentUser = MutableStateFlow(SeedData.currentUser)
+    private val commentsByPost = MutableStateFlow(SeedData.commentsByPost)
     private val seenVersion = MutableStateFlow(0)
+    private var lastCommentSubmitMs = 0L
     private val seenChannel = Channel<String>(Channel.UNLIMITED)
 
     val allPosts: StateFlow<List<FeedPost>> = posts.asStateFlow()
     val defaultAvatarUrl: String = SeedData.avatar1
 
-    val uiState: StateFlow<FeedUiState> = combine(rankedPosts, savedIds, currentUser) { ranked, saved, user ->
+    val uiState: StateFlow<FeedUiState> = combine(
+        rankedPosts,
+        savedIds,
+        currentUser,
+        commentsByPost
+    ) { ranked, saved, user, comments ->
         FeedUiState(
             rankedPosts = ranked,
             stories = SeedData.stories,
             savedPostIds = saved,
-            currentUser = user
+            currentUser = user,
+            commentsByPost = comments
         )
     }.stateIn(
         scope,
@@ -66,11 +77,20 @@ class FeedViewModel : ViewModel() {
             rankedPosts = SeedData.posts,
             stories = SeedData.stories,
             savedPostIds = setOf("p2"),
-            currentUser = SeedData.currentUser
+            currentUser = SeedData.currentUser,
+            commentsByPost = SeedData.commentsByPost
         )
     )
 
     init {
+        scope.launch {
+            val now = System.currentTimeMillis()
+            commentsByPost.value.forEach { (pid, list) ->
+                list.forEach { c ->
+                    EfalEngine.syncCommentNative(pid, c.id, c.likesCount.toLong(), c.replies.size.toLong(), c.verified, now)
+                }
+            }
+        }
         scope.launch {
             combine(posts, seenVersion) { list, _ -> list }.collectLatest { list ->
                 syncFeedIndex(list)
@@ -94,6 +114,103 @@ class FeedViewModel : ViewModel() {
 
     fun toggleSavePost(postId: String) {
         savedIds.update { saved -> if (postId in saved) saved - postId else saved + postId }
+    }
+
+    fun addComment(postId: String, rawText: String, gifLabel: String? = null) {
+        val cleanText = rawText.trim()
+        val hasGif = !gifLabel.isNullOrBlank()
+        if (!EfalEngine.isValidComment(cleanText, hasGif)) return
+        val now = System.currentTimeMillis()
+        if (!EfalEngine.canSubmitComment(lastCommentSubmitMs, now)) return
+        lastCommentSubmitMs = now
+        val profile = currentUser.value
+        val newComment = PostComment(
+            id = "c_${System.currentTimeMillis()}",
+            postId = postId,
+            authorName = profile.displayName,
+            handle = profile.handle,
+            avatarUrl = profile.avatarUrl,
+            verified = profile.verified,
+            timeAgo = "Just now",
+            text = cleanText,
+            gifLabel = gifLabel,
+            likesCount = 0,
+            isLiked = false,
+            replies = emptyList()
+        )
+        commentsByPost.update { map ->
+            val currentList = map[postId].orEmpty()
+            EfalEngine.syncCommentNative(postId, newComment.id, 0L, 0L, profile.verified)
+            map + (postId to (listOf(newComment) + currentList))
+        }
+        posts.update { list ->
+            list.map { if (it.id == postId) it.copy(commentsCount = it.commentsCount + 1) else it }
+        }
+    }
+
+    fun addReply(postId: String, commentId: String, rawText: String, gifLabel: String? = null) {
+        val cleanText = rawText.trim()
+        val hasGif = !gifLabel.isNullOrBlank()
+        if (!EfalEngine.isValidComment(cleanText, hasGif)) return
+        val now = System.currentTimeMillis()
+        if (!EfalEngine.canSubmitComment(lastCommentSubmitMs, now)) return
+        lastCommentSubmitMs = now
+        val profile = currentUser.value
+        val newReply = CommentReply(
+            id = "r_${System.currentTimeMillis()}",
+            authorName = profile.displayName,
+            handle = profile.handle,
+            avatarUrl = profile.avatarUrl,
+            verified = profile.verified,
+            timeAgo = "Just now",
+            text = cleanText,
+            gifLabel = gifLabel,
+            likesCount = 0,
+            isLiked = false
+        )
+        commentsByPost.update { map ->
+            val currentList = map[postId].orEmpty()
+            val updated = currentList.map { comment ->
+                if (comment.id == commentId) {
+                    val nextReplies = comment.replies + newReply
+                    EfalEngine.syncCommentNative(postId, comment.id, comment.likesCount.toLong(), nextReplies.size.toLong(), comment.verified)
+                    comment.copy(replies = nextReplies)
+                } else {
+                    comment
+                }
+            }
+            map + (postId to updated)
+        }
+        posts.update { list ->
+            list.map { if (it.id == postId) it.copy(commentsCount = it.commentsCount + 1) else it }
+        }
+    }
+
+    fun toggleCommentLike(postId: String, commentId: String, replyId: String? = null) {
+        commentsByPost.update { map ->
+            val currentList = map[postId] ?: return@update map
+            val updated = currentList.map { comment ->
+                if (comment.id != commentId) {
+                    comment
+                } else if (replyId == null) {
+                    val (nextLiked, nextCount) = EfalEngine.toggleCommentLikeNative(comment.id, comment.isLiked, comment.likesCount)
+                    EfalEngine.syncCommentNative(postId, comment.id, nextCount.toLong(), comment.replies.size.toLong(), comment.verified)
+                    comment.copy(isLiked = nextLiked, likesCount = nextCount)
+                } else {
+                    comment.copy(
+                        replies = comment.replies.map { reply ->
+                            if (reply.id != replyId) {
+                                reply
+                            } else {
+                                val (nextLiked, nextCount) = EfalEngine.toggleCommentLikeNative(reply.id, reply.isLiked, reply.likesCount)
+                                reply.copy(isLiked = nextLiked, likesCount = nextCount)
+                            }
+                        }
+                    )
+                }
+            }
+            map + (postId to updated)
+        }
     }
 
     fun createPost(
@@ -126,6 +243,7 @@ class FeedViewModel : ViewModel() {
     fun deletePost(postId: String) {
         posts.update { list -> list.filterNot { it.id == postId } }
         savedIds.update { it - postId }
+        commentsByPost.update { it - postId }
     }
 
     fun updateProfile(name: String, rawHandle: String, bio: String, avatarUrl: String?) {
@@ -139,6 +257,22 @@ class FeedViewModel : ViewModel() {
                         it.copy(handle = cleanHandle, authorName = cleanName)
                     } else {
                         it
+                    }
+                }
+            }
+            commentsByPost.update { map ->
+                map.mapValues { (_, list) ->
+                    list.map { c ->
+                        val updatedComment = if (c.handle == current.handle) {
+                            c.copy(handle = cleanHandle, authorName = cleanName, avatarUrl = avatarUrl)
+                        } else c
+                        updatedComment.copy(
+                            replies = updatedComment.replies.map { r ->
+                                if (r.handle == current.handle) {
+                                    r.copy(handle = cleanHandle, authorName = cleanName, avatarUrl = avatarUrl)
+                                } else r
+                            }
+                        )
                     }
                 }
             }
@@ -264,6 +398,62 @@ internal object SeedData {
             aspectRatio = 0.8f,
             initialLikes = 94,
             commentsCount = 12
+        )
+    )
+
+    val commentsByPost: Map<String, List<PostComment>> = mapOf(
+        "p1" to listOf(
+            PostComment(
+                id = "c1",
+                postId = "p1",
+                authorName = "GenSan Dev",
+                handle = "@gensan.dev",
+                avatarUrl = avatar2,
+                verified = true,
+                timeAgo = "42m",
+                text = "Carousel transitions feel super crisp on 120Hz.",
+                likesCount = 19,
+                isLiked = false,
+                replies = listOf(
+                    CommentReply(
+                        id = "r1",
+                        authorName = "eFal Official",
+                        handle = "@efal",
+                        avatarUrl = avatar1,
+                        verified = true,
+                        timeAgo = "31m",
+                        text = "@gensan.dev Powered by C++20 NEON prefetching and DirectBufferPool.",
+                        likesCount = 8,
+                        isLiked = true
+                    )
+                )
+            ),
+            PostComment(
+                id = "c2",
+                postId = "p1",
+                authorName = "New Member",
+                handle = "@mindanao.ui",
+                avatarUrl = null,
+                verified = false,
+                timeAgo = "15m",
+                text = "Clean white mode typography!",
+                likesCount = 4,
+                isLiked = false
+            )
+        ),
+        "p2" to listOf(
+            PostComment(
+                id = "c3",
+                postId = "p2",
+                authorName = "Aria Studio",
+                handle = "@aria.studio",
+                avatarUrl = img1,
+                verified = false,
+                timeAgo = "1h",
+                text = "Instant video startup without frame drops.",
+                likesCount = 24,
+                isLiked = false
+            )
         )
     )
 }

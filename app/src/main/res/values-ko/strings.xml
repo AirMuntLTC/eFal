@@ -11,6 +11,15 @@
     <string name="video_mute">음소거</string>
     <string name="video_unmute">음소거 해제</string>
     <string name="language_title">언어</string>
+    <string name="comment_reply">답글 달기</string>
+    <string name="comment_view_replies">답글 %d개 보기</string>
+    <string name="comment_view_reply_one">답글 1개 보기</string>
+    <string name="comment_add_placeholder">%s님에게 댓글 추가…</string>
+    <string name="comment_reply_placeholder">@%s님에게 답글 남기기…</string>
+    <string name="comment_replying_to">@%s님에게 답글 남기는 중</string>
+    <string name="comment_empty_title">아직 댓글이 없습니다</string>
+    <string name="comment_empty_subtitle">대화를 시작해 보세요.</string>
+    <string name="comment_likes">좋아요 %s개</string>
     <plurals name="likes_count">
         <item quantity="other">좋아요 %d개</item>
     </plurals>

@@ -11,6 +11,15 @@
     <string name="video_mute">I-mute ang video</string>
     <string name="video_unmute">I-unmute ang video</string>
     <string name="language_title">Wika</string>
+    <string name="comment_reply">Sumagot</string>
+    <string name="comment_view_replies">Tingnan ang %d na sagot</string>
+    <string name="comment_view_reply_one">Tingnan ang 1 sagot</string>
+    <string name="comment_add_placeholder">Magdagdag ng komento para kay %s…</string>
+    <string name="comment_reply_placeholder">Sumagot kay @%s…</string>
+    <string name="comment_replying_to">Sumasagot kay @%s</string>
+    <string name="comment_empty_title">Wala pang komento</string>
+    <string name="comment_empty_subtitle">Simulan ang usapan.</string>
+    <string name="comment_likes">%s gusto</string>
     <plurals name="likes_count">
         <item quantity="one">%d gusto</item>
         <item quantity="other">%d mga gusto</item>

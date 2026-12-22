@@ -69,6 +69,15 @@ public final class EfalNativeBridge {
             int dstH
     );
     public static native long nativeParseFeedPacketHeader(ByteBuffer packetBuffer);
+    public static native double computeCommentThreadScore(
+            long likes,
+            long repliesCount,
+            boolean isVerified,
+            long ageSeconds
+    );
+    public static native int validateCommentLengthNative(String text, int maxCodepoints);
+    public static native void markCommentLikedNative(String targetId, boolean liked);
+    public static native boolean hasLikedCommentNative(String targetId);
     public static native String getCppEngineVersion();
 
     // Rust JNI Entrypoints (libefal_rust.so)
@@ -112,5 +121,16 @@ public final class EfalNativeBridge {
     public static native boolean checkRateLimit(int actionType, long nowMs);
     public static native String sanitizeProfileHandle(String rawHandle);
     public static native String formatCompactCountNative(long count);
+    public static native void nativeUpsertComment(
+            String postId,
+            String commentId,
+            long likes,
+            long repliesCount,
+            boolean isVerified,
+            long timestampMs
+    );
+    public static native long nativeToggleCommentLike(String targetId);
+    public static native String[] nativeRankCommentIds(String[] candidateIds, long nowMs);
+    public static native int nativeGetPostCommentCount(String postId);
     public static native String getRustEngineVersion();
 }

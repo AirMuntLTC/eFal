@@ -11,6 +11,15 @@
     <string name="video_mute">静音</string>
     <string name="video_unmute">取消静音</string>
     <string name="language_title">语言</string>
+    <string name="comment_reply">回复</string>
+    <string name="comment_view_replies">查看 %d 条回复</string>
+    <string name="comment_view_reply_one">查看 1 条回复</string>
+    <string name="comment_add_placeholder">为 %s 添加评论…</string>
+    <string name="comment_reply_placeholder">回复 @%s…</string>
+    <string name="comment_replying_to">正在回复 @%s</string>
+    <string name="comment_empty_title">暂无评论</string>
+    <string name="comment_empty_subtitle">开启对话吧。</string>
+    <string name="comment_likes">%s 次赞</string>
     <plurals name="likes_count">
         <item quantity="other">%d 次赞</item>
     </plurals>

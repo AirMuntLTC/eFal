@@ -12,6 +12,15 @@
     <string name="video_mute">Mute video</string>
     <string name="video_unmute">Unmute video</string>
     <string name="language_title">Language</string>
+    <string name="comment_reply">Reply</string>
+    <string name="comment_view_replies">View %d replies</string>
+    <string name="comment_view_reply_one">View 1 reply</string>
+    <string name="comment_add_placeholder">Add a comment for %s…</string>
+    <string name="comment_reply_placeholder">Reply to @%s…</string>
+    <string name="comment_replying_to">Replying to @%s</string>
+    <string name="comment_empty_title">No comments yet</string>
+    <string name="comment_empty_subtitle">Start the conversation.</string>
+    <string name="comment_likes">%s likes</string>
     <plurals name="likes_count">
         <item quantity="one">%d like</item>
         <item quantity="other">%d likes</item>

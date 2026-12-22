@@ -26,6 +26,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.efal.efal.data.model.EfalTab
 import com.efal.efal.data.model.FeedPost
+import com.efal.efal.ui.components.CommentsBottomSheet
 import com.efal.efal.ui.components.EfalBottomSheet
 import com.efal.efal.ui.components.EfalConfirmationDialog
 import com.efal.efal.ui.components.FloatingNavigationCapsule
@@ -81,6 +82,7 @@ fun EfalAppRoot(viewModel: FeedViewModel) {
     var showCreateScreen by remember { mutableStateOf(false) }
     var showEditProfileSheet by remember { mutableStateOf(false) }
     var viewingPost by remember { mutableStateOf<FeedPost?>(null) }
+    var commentingPostId by remember { mutableStateOf<String?>(null) }
     var postToDelete by remember { mutableStateOf<FeedPost?>(null) }
 
     val currentUser = uiState.currentUser
@@ -90,6 +92,11 @@ fun EfalAppRoot(viewModel: FeedViewModel) {
     val onPostVisible: (String) -> Unit = remember(viewModel) { viewModel::markPostSeen }
     val onSharePost: (FeedPost) -> Unit = remember { { _: FeedPost -> } }
     val onMoreOptions: (FeedPost) -> Unit = remember { { post: FeedPost -> postToDelete = post } }
+    val onCommentClick: (FeedPost) -> Unit = remember { { post: FeedPost -> commentingPostId = post.id } }
+
+    val activeCommentingPost = remember(allPosts, commentingPostId) {
+        commentingPostId?.let { targetId -> allPosts.find { it.id == targetId } }
+    }
 
     val userPosts = remember(allPosts, currentUser.handle) {
         allPosts.filter { it.handle == currentUser.handle }
@@ -173,6 +180,7 @@ fun EfalAppRoot(viewModel: FeedViewModel) {
                         stories = uiState.stories,
                         savedPostIds = savedPostIds,
                         onToggleSavePost = onToggleSave,
+                        onCommentClick = onCommentClick,
                         onSharePost = onSharePost,
                         onMoreOptionsClick = onMoreOptions,
                         onPostVisible = onPostVisible,
@@ -193,6 +201,24 @@ fun EfalAppRoot(viewModel: FeedViewModel) {
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
         }
+    }
+
+    activeCommentingPost?.let { targetPost ->
+        CommentsBottomSheet(
+            post = targetPost,
+            comments = uiState.commentsByPost[targetPost.id].orEmpty(),
+            currentUser = currentUser,
+            onAddComment = { postId, text, gifLabel ->
+                viewModel.addComment(postId, text, gifLabel)
+            },
+            onAddReply = { postId, commentId, text, gifLabel ->
+                viewModel.addReply(postId, commentId, text, gifLabel)
+            },
+            onToggleCommentLike = { postId, commentId, replyId ->
+                viewModel.toggleCommentLike(postId, commentId, replyId)
+            },
+            onDismiss = { commentingPostId = null }
+        )
     }
 
     if (showEditProfileSheet) {

@@ -1,5 +1,6 @@
 package com.efal.efal.engine
 
+import com.efal.core.bridge.EfalCommentBridge
 import com.efal.core.bridge.EfalNativeBridge
 import com.efal.core.bridge.EfalRanker
 import com.efal.core.bridge.EngineDiagnostics
@@ -83,4 +84,31 @@ object EfalEngine {
 
     fun gridTilePx(screenWidthPx: Int, columns: Int, gapPx: Int): Int =
         EngineDiagnostics.computeGridTilePxSafe(screenWidthPx, columns, gapPx)
+
+    fun isValidComment(text: String, hasGif: Boolean): Boolean =
+        EfalCommentBridge.isValidComment(text, hasGif)
+
+    fun canSubmitComment(lastSubmitMs: Long, nowMs: Long = System.currentTimeMillis()): Boolean =
+        EfalCommentBridge.allowCommentSubmit(lastSubmitMs, nowMs)
+
+    fun syncCommentNative(
+        postId: String,
+        commentId: String,
+        likes: Long,
+        repliesCount: Long,
+        verified: Boolean,
+        timestampMs: Long = System.currentTimeMillis()
+    ) {
+        EfalCommentBridge.syncCommentMetadata(postId, commentId, likes, repliesCount, verified, timestampMs)
+    }
+
+    fun toggleCommentLikeNative(targetId: String, currentLiked: Boolean, currentCount: Int): Pair<Boolean, Int> {
+        val packed = EfalCommentBridge.toggleLikeSynced(targetId, currentLiked, currentCount)
+        val liked = ((packed ushr 62) and 1L) == 1L
+        val count = (packed and 0x3FFF_FFFF_FFFF_FFFFL).toInt()
+        return liked to count
+    }
+
+    fun rankCommentIds(candidateIds: List<String>, nowMs: Long = System.currentTimeMillis()): List<String> =
+        EfalCommentBridge.rankCommentIdsSafe(candidateIds, nowMs)
 }

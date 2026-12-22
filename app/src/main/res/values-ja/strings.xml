@@ -11,6 +11,15 @@
     <string name="video_mute">ミュート</string>
     <string name="video_unmute">ミュート解除</string>
     <string name="language_title">言語</string>
+    <string name="comment_reply">返信</string>
+    <string name="comment_view_replies">返信%d件を表示</string>
+    <string name="comment_view_reply_one">返信1件を表示</string>
+    <string name="comment_add_placeholder">%sにコメントを追加…</string>
+    <string name="comment_reply_placeholder">@%sに返信…</string>
+    <string name="comment_replying_to">@%sに返信中</string>
+    <string name="comment_empty_title">コメントはまだありません</string>
+    <string name="comment_empty_subtitle">会話を始めましょう。</string>
+    <string name="comment_likes">いいね！%s件</string>
     <plurals name="likes_count">
         <item quantity="other">%d件のいいね</item>
     </plurals>

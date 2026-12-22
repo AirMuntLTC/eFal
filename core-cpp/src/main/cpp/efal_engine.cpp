@@ -13,6 +13,7 @@ constexpr size_t kBloomBits = 65536; // 8 KB lock-free bitset
 constexpr size_t kLruCapacity = 2048;
 
 std::array<std::atomic<uint64_t>, kBloomBits / 64> gSeenBloomFilter{};
+std::array<std::atomic<uint64_t>, kBloomBits / 64> gLikedCommentBloom{};
 std::array<uint64_t, kLruCapacity> gLruRing{};
 size_t gLruCursor = 0;
 size_t gLruCount = 0;
@@ -259,6 +260,103 @@ Java_com_efal_core_bridge_EfalNativeBridge_computeProfileEngagementRateBps(
     const double weighted = static_cast<double>(totalLikes) + (static_cast<double>(totalComments) * 2.5);
     const double bps = (weighted / static_cast<double>(followersCount)) * 10000.0;
     return static_cast<jint>(std::clamp(std::round(bps), 0.0, 100000.0));
+}
+
+}
+
+extern "C" {
+
+JNIEXPORT jdouble JNICALL
+Java_com_efal_core_bridge_EfalNativeBridge_computeCommentThreadScore(
+        JNIEnv* /*env*/,
+        jclass /*clazz*/,
+        jlong likes,
+        jlong repliesCount,
+        jboolean isVerified,
+        jlong ageSeconds) {
+    const double engagement = static_cast<double>(std::max<jlong>(0, likes)) * 1.5
+                            + static_cast<double>(std::max<jlong>(0, repliesCount)) * 2.8
+                            + 1.0;
+    const double verifiedBoost = (isVerified == JNI_TRUE) ? 1.18 : 1.0;
+    const double mins = std::max(0.0, static_cast<double>(ageSeconds) / 60.0);
+    return (engagement * verifiedBoost) / std::pow(1.0 + (mins / 45.0), 0.85);
+}
+
+JNIEXPORT jint JNICALL
+Java_com_efal_core_bridge_EfalNativeBridge_validateCommentLengthNative(
+        JNIEnv* env,
+        jclass /*clazz*/,
+        jstring text,
+        jint maxCodepoints) {
+    if (text == nullptr || env->ExceptionCheck() || maxCodepoints <= 0) return -1;
+    const char* chars = env->GetStringUTFChars(text, nullptr);
+    const jsize byteLen = env->GetStringUTFLength(text);
+    if (chars == nullptr) return -1;
+
+    int codepoints = 0;
+    bool hasNonWhitespace = false;
+    for (jsize i = 0; i < byteLen; ++i) {
+        const auto byte = static_cast<uint8_t>(chars[i]);
+        if ((byte & 0xC0U) != 0x80U) {
+            ++codepoints;
+            if (byte > 0x20U) {
+                hasNonWhitespace = true;
+            }
+        }
+    }
+    env->ReleaseStringUTFChars(text, chars);
+
+    if (!hasNonWhitespace || codepoints > maxCodepoints) {
+        return -1;
+    }
+    return static_cast<jint>(codepoints);
+}
+
+JNIEXPORT void JNICALL
+Java_com_efal_core_bridge_EfalNativeBridge_markCommentLikedNative(
+        JNIEnv* env,
+        jclass /*clazz*/,
+        jstring targetId,
+        jboolean liked) {
+    if (targetId == nullptr || env->ExceptionCheck()) return;
+    const char* chars = env->GetStringUTFChars(targetId, nullptr);
+    const jsize len = env->GetStringUTFLength(targetId);
+    if (chars != nullptr) {
+        const uint64_t h1 = fnv1a64(chars, static_cast<size_t>(len), 0xcbf29ce484222325ULL);
+        const uint64_t h2 = fnv1a64(chars, static_cast<size_t>(len), 0x84222325cbf29ce4ULL);
+        env->ReleaseStringUTFChars(targetId, chars);
+
+        const size_t b1 = static_cast<size_t>(h1 % kBloomBits);
+        const size_t b2 = static_cast<size_t>(h2 % kBloomBits);
+        if (liked == JNI_TRUE) {
+            gLikedCommentBloom[b1 / 64].fetch_or(1ULL << (b1 % 64), std::memory_order_relaxed);
+            gLikedCommentBloom[b2 / 64].fetch_or(1ULL << (b2 % 64), std::memory_order_relaxed);
+        } else {
+            gLikedCommentBloom[b1 / 64].fetch_and(~(1ULL << (b1 % 64)), std::memory_order_relaxed);
+            gLikedCommentBloom[b2 / 64].fetch_and(~(1ULL << (b2 % 64)), std::memory_order_relaxed);
+        }
+    }
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_efal_core_bridge_EfalNativeBridge_hasLikedCommentNative(
+        JNIEnv* env,
+        jclass /*clazz*/,
+        jstring targetId) {
+    if (targetId == nullptr || env->ExceptionCheck()) return JNI_FALSE;
+    const char* chars = env->GetStringUTFChars(targetId, nullptr);
+    const jsize len = env->GetStringUTFLength(targetId);
+    if (chars == nullptr) return JNI_FALSE;
+
+    const uint64_t h1 = fnv1a64(chars, static_cast<size_t>(len), 0xcbf29ce484222325ULL);
+    const uint64_t h2 = fnv1a64(chars, static_cast<size_t>(len), 0x84222325cbf29ce4ULL);
+    env->ReleaseStringUTFChars(targetId, chars);
+
+    const size_t b1 = static_cast<size_t>(h1 % kBloomBits);
+    const size_t b2 = static_cast<size_t>(h2 % kBloomBits);
+    const bool bit1 = (gLikedCommentBloom[b1 / 64].load(std::memory_order_relaxed) & (1ULL << (b1 % 64))) != 0;
+    const bool bit2 = (gLikedCommentBloom[b2 / 64].load(std::memory_order_relaxed) & (1ULL << (b2 % 64))) != 0;
+    return (bit1 && bit2) ? JNI_TRUE : JNI_FALSE;
 }
 
 }

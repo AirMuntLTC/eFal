@@ -11,6 +11,15 @@
     <string name="video_mute">Bisukan video</string>
     <string name="video_unmute">Bunyikan video</string>
     <string name="language_title">Bahasa</string>
+    <string name="comment_reply">Balas</string>
+    <string name="comment_view_replies">Lihat %d balasan</string>
+    <string name="comment_view_reply_one">Lihat 1 balasan</string>
+    <string name="comment_add_placeholder">Tambahkan komentar untuk %s…</string>
+    <string name="comment_reply_placeholder">Balas ke @%s…</string>
+    <string name="comment_replying_to">Membalas @%s</string>
+    <string name="comment_empty_title">Belum ada komentar</string>
+    <string name="comment_empty_subtitle">Mulai percakapan.</string>
+    <string name="comment_likes">%s suka</string>
     <plurals name="likes_count">
         <item quantity="other">%d suka</item>
     </plurals>

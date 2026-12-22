@@ -11,6 +11,15 @@
     <string name="video_mute">كتم الصوت</string>
     <string name="video_unmute">تشغيل الصوت</string>
     <string name="language_title">اللغة</string>
+    <string name="comment_reply">رد</string>
+    <string name="comment_view_replies">عرض %d ردود</string>
+    <string name="comment_view_reply_one">عرض رد واحد</string>
+    <string name="comment_add_placeholder">أضف تعليقًا لـ %s…</string>
+    <string name="comment_reply_placeholder">الرد على @%s…</string>
+    <string name="comment_replying_to">جارٍ الرد على @%s</string>
+    <string name="comment_empty_title">لا توجد تعليقات بعد</string>
+    <string name="comment_empty_subtitle">ابدأ المحادثة.</string>
+    <string name="comment_likes">%s إعجاب</string>
     <plurals name="likes_count">
         <item quantity="zero">لا إعجابات</item>
         <item quantity="one">إعجاب واحد</item>

@@ -34,7 +34,7 @@ import com.efal.efal.engine.EfalEngine
 import com.efal.efal.ui.feed.CarouselPaginationDots
 import com.efal.efal.ui.feed.FeedImagePrefetcher
 import com.efal.efal.ui.feed.FeedVideoPlayerPool
-import com.efal.efal.ui.feed.InstagramPhotoCarousel
+import com.efal.efal.ui.feed.InstagramMediaCarousel
 import com.efal.efal.ui.feed.InstagramVideoMedia
 import com.efal.efal.ui.theme.EfalColors
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -45,6 +45,7 @@ fun FeedScreen(
     stories: List<StoryItem>,
     savedPostIds: Set<String>,
     onToggleSavePost: (String) -> Unit,
+    onCommentClick: (FeedPost) -> Unit,
     onSharePost: (FeedPost) -> Unit,
     onMoreOptionsClick: (FeedPost) -> Unit,
     onPostVisible: (String) -> Unit,
@@ -97,6 +98,7 @@ fun FeedScreen(
                 isVideoVisible = post.isVideo && post.id == activeVideoPostId,
                 playerPool = playerPool,
                 onToggleBookmark = { onToggleSavePost(post.id) },
+                onCommentClick = { onCommentClick(post) },
                 onShareClick = { onSharePost(post) },
                 onMoreClick = { onMoreOptionsClick(post) }
             )
@@ -206,13 +208,14 @@ private fun InstagramFeedPostItem(
     isVideoVisible: Boolean,
     playerPool: FeedVideoPlayerPool,
     onToggleBookmark: () -> Unit,
+    onCommentClick: () -> Unit,
     onShareClick: () -> Unit,
     onMoreClick: () -> Unit
 ) {
     var liked by remember(post.id) { mutableStateOf(false) }
     var lastLikeMs by remember(post.id) { mutableLongStateOf(0L) }
     val likeCount = if (liked) post.initialLikes + 1 else post.initialLikes
-    val pagerState = rememberPagerState(pageCount = { maxOf(1, post.mediaUrls.size) })
+    val pagerState = rememberPagerState(pageCount = { maxOf(1, post.resolvedMedia.size) })
 
     val toggleLikeSafe: (Boolean?) -> Unit = { forcedState ->
         val now = System.currentTimeMillis()
@@ -244,7 +247,14 @@ private fun InstagramFeedPostItem(
             )
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onCommentClick
+                    )
+                ) {
                     Text(
                         text = post.handle.removePrefix("@"),
                         style = MaterialTheme.typography.titleMedium,
@@ -286,11 +296,14 @@ private fun InstagramFeedPostItem(
                 playerPool = playerPool,
                 onDoubleTapLike = { toggleLikeSafe(true) }
             )
-        } else if (post.mediaUrls.isNotEmpty()) {
-            InstagramPhotoCarousel(
-                mediaUrls = post.mediaUrls,
+        } else if (post.resolvedMedia.isNotEmpty()) {
+            InstagramMediaCarousel(
+                postId = post.id,
+                mediaItems = post.resolvedMedia,
                 aspectRatio = post.aspectRatio,
                 pagerState = pagerState,
+                isPostVisible = isVideoVisible,
+                playerPool = playerPool,
                 onDoubleTapLike = { toggleLikeSafe(true) }
             )
         }
@@ -350,9 +363,9 @@ private fun InstagramFeedPostItem(
                 )
             }
 
-            if (!post.isVideo && post.mediaUrls.size > 1) {
+            if (!post.isVideo && post.resolvedMedia.size > 1) {
                 CarouselPaginationDots(
-                    totalPages = post.mediaUrls.size,
+                    totalPages = post.resolvedMedia.size,
                     currentPage = pagerState.currentPage,
                     modifier = Modifier.align(Alignment.Center)
                 )
