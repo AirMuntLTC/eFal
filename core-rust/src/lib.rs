@@ -376,6 +376,7 @@ pub extern "system" fn Java_com_efal_core_bridge_EfalNativeBridge_nativeUpsertCo
     likes: jlong,
     replies_count: jlong,
     is_verified: jboolean,
+    has_gif: jboolean,
     timestamp_ms: jlong,
 ) {
     let _ = catch_unwind(AssertUnwindSafe(|| {
@@ -388,10 +389,56 @@ pub extern "system" fn Java_com_efal_core_bridge_EfalNativeBridge_nativeUpsertCo
                 likes,
                 replies_count,
                 is_verified == JNI_TRUE,
+                has_gif == JNI_TRUE,
                 timestamp_ms,
             );
         }
     }));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_efal_core_bridge_EfalNativeBridge_nativeRegisterCachedGif(
+    mut env: JNIEnv,
+    _class: JClass,
+    gif_id: JString,
+) {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        let gid = read_jstring(&mut env, &gif_id);
+        if !gid.is_empty() {
+            comment_store::store().register_cached_gif(&gid);
+        }
+    }));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_efal_core_bridge_EfalNativeBridge_nativeIsGifCached(
+    mut env: JNIEnv,
+    _class: JClass,
+    gif_id: JString,
+) -> jboolean {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let gid = read_jstring(&mut env, &gif_id);
+        if !gid.is_empty() && comment_store::store().is_gif_cached(&gid) {
+            JNI_TRUE
+        } else {
+            JNI_FALSE
+        }
+    }));
+    res.unwrap_or(JNI_FALSE)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_efal_core_bridge_EfalNativeBridge_nativeComputeCacheKeyHex(
+    mut env: JNIEnv,
+    _class: JClass,
+    raw_key: JString,
+) -> jstring {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let key = read_jstring(&mut env, &raw_key);
+        let hash = comment_store::fnv1a64(&key);
+        to_jstring(&env, &format!("{:016x}", hash))
+    }));
+    res.unwrap_or(std::ptr::null_mut())
 }
 
 #[no_mangle]

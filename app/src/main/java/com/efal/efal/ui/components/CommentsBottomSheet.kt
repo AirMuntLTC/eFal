@@ -88,9 +88,9 @@ fun CommentsBottomSheet(
             delay(250L)
         }
         gifResults = if (gifSearchQuery.isBlank()) {
-            GiphyRepository.fetchTrending(limit = 24)
+            GiphyRepository.fetchTrending(context, limit = 24)
         } else {
-            GiphyRepository.search(gifSearchQuery, limit = 24)
+            GiphyRepository.search(context, gifSearchQuery, limit = 24)
         }
         isLoadingGifs = false
     }
@@ -413,9 +413,12 @@ fun CommentsBottomSheet(
                         ) {
                             items(gifResults, key = { it.id }) { gif ->
                                 val isCachingThis = cachingGifId == gif.id
-                                val gifReq = remember(gif.previewUrl) {
+                                val displayModel = remember(gif.id, gif.previewUrl) {
+                                    GiphyRepository.resolveLocalCachedUri(context, gif.id) ?: gif.previewUrl
+                                }
+                                val gifReq = remember(displayModel) {
                                     ImageRequest.Builder(context)
-                                        .data(gif.previewUrl)
+                                        .data(displayModel)
                                         .size(280)
                                         .build()
                                 }

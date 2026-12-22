@@ -127,10 +127,14 @@ public final class EfalNativeBridge {
             long likes,
             long repliesCount,
             boolean isVerified,
+            boolean hasGif,
             long timestampMs
     );
     public static native long nativeToggleCommentLike(String targetId);
     public static native String[] nativeRankCommentIds(String[] candidateIds, long nowMs);
     public static native int nativeGetPostCommentCount(String postId);
+    public static native void nativeRegisterCachedGif(String gifId);
+    public static native boolean nativeIsGifCached(String gifId);
+    public static native String nativeComputeCacheKeyHex(String rawKey);
     public static native String getRustEngineVersion();
 }

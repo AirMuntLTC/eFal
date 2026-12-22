@@ -97,9 +97,10 @@ object EfalEngine {
         likes: Long,
         repliesCount: Long,
         verified: Boolean,
+        hasGif: Boolean = false,
         timestampMs: Long = System.currentTimeMillis()
     ) {
-        EfalCommentBridge.syncCommentMetadata(postId, commentId, likes, repliesCount, verified, timestampMs)
+        EfalCommentBridge.syncCommentMetadata(postId, commentId, likes, repliesCount, verified, hasGif, timestampMs)
     }
 
     fun toggleCommentLikeNative(targetId: String, currentLiked: Boolean, currentCount: Int): Pair<Boolean, Int> {

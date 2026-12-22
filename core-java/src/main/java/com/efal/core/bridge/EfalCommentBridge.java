@@ -3,9 +3,10 @@ package com.efal.core.bridge;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 
 /**
- * Polyglot comment coordinator bridging Java -> C++20 NDK + Rust JNI.
+ * Polyglot comment & GIF coordinator bridging Java -> C++20 NDK + Rust JNI.
  * Falls back cleanly to pure Java if native libraries are offline.
  */
 public final class EfalCommentBridge {
@@ -39,19 +40,16 @@ public final class EfalCommentBridge {
             long likes,
             long repliesCount,
             boolean isVerified,
+            boolean hasGif,
             long timestampMs
     ) {
         if (EfalNativeBridge.isRustReady()) {
             EfalNativeBridge.nativeUpsertComment(
-                    postId, commentId, likes, repliesCount, isVerified, timestampMs
+                    postId, commentId, likes, repliesCount, isVerified, hasGif, timestampMs
             );
         }
     }
 
-    /**
-     * Toggles like state across both Rust CommentStore and C++20 Bloom bitset.
-     * Returns packed long: bit 62 = liked (1/0), lower 62 bits = updated count.
-     */
     public static long toggleLikeSynced(String targetId, boolean currentLiked, int currentCount) {
         if (EfalNativeBridge.isRustReady()) {
             long packed = EfalNativeBridge.nativeToggleCommentLike(targetId);
@@ -70,21 +68,29 @@ public final class EfalCommentBridge {
         return flag | (nextCount & 0x3FFF_FFFF_FFFF_FFFFL);
     }
 
-    public static double scoreThreadSafe(
-            long likes,
-            long repliesCount,
-            boolean isVerified,
-            long ageSeconds
-    ) {
-        if (EfalNativeBridge.isCppReady()) {
-            return EfalNativeBridge.computeCommentThreadScore(
-                    likes, repliesCount, isVerified, ageSeconds
-            );
+    public static void registerCachedGif(String gifId) {
+        if (gifId != null && !gifId.isEmpty() && EfalNativeBridge.isRustReady()) {
+            EfalNativeBridge.nativeRegisterCachedGif(gifId);
         }
-        double engagement = Math.max(0L, likes) * 1.5 + Math.max(0L, repliesCount) * 2.8 + 1.0;
-        double verifiedBoost = isVerified ? 1.18 : 1.0;
-        double mins = Math.max(0L, ageSeconds) / 60.0;
-        return (engagement * verifiedBoost) / Math.pow(1.0 + (mins / 45.0), 0.85);
+    }
+
+    public static boolean isGifCachedNative(String gifId) {
+        if (gifId == null || gifId.isEmpty()) return false;
+        return EfalNativeBridge.isRustReady() && EfalNativeBridge.nativeIsGifCached(gifId);
+    }
+
+    public static String fastCacheKeyHex(String rawKey) {
+        String safe = rawKey == null ? "" : rawKey;
+        if (EfalNativeBridge.isRustReady()) {
+            String hex = EfalNativeBridge.nativeComputeCacheKeyHex(safe);
+            if (hex != null && !hex.isEmpty()) return hex;
+        }
+        long hash = 0xcbf29ce484222325L;
+        for (int i = 0; i < safe.length(); i++) {
+            hash ^= safe.charAt(i);
+            hash *= 0x100000001b3L;
+        }
+        return String.format(Locale.US, "%016x", hash);
     }
 
     public static List<String> rankCommentIdsSafe(List<String> candidateIds, long nowMs) {

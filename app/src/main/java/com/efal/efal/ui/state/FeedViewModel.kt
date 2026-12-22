@@ -1,9 +1,12 @@
 package com.efal.efal.ui.state
 
+import android.app.Application
 import android.util.Base64
 import androidx.compose.runtime.Immutable
-import androidx.lifecycle.ViewModel
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
 import com.efal.core.bridge.EfalNativeBridge
+import com.efal.efal.data.CommentOfflineStore
 import com.efal.efal.data.model.CommentReply
 import com.efal.efal.data.model.FeedPost
 import com.efal.efal.data.model.PostComment
@@ -11,10 +14,8 @@ import com.efal.efal.data.model.StoryItem
 import com.efal.efal.data.model.UserProfile
 import com.efal.efal.engine.EfalEngine
 import com.efal.efal.engine.RankInput
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -41,9 +42,10 @@ data class FeedUiState(
 private const val FEED_INDEX_CHUNK = 128
 private const val SEEN_DEBOUNCE_MS = 300L
 
-class FeedViewModel : ViewModel() {
+@OptIn(FlowPreview::class)
+class FeedViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val appContext = application.applicationContext
 
     private val posts = MutableStateFlow(SeedData.posts)
     private val rankedPosts = MutableStateFlow(SeedData.posts)
@@ -71,7 +73,7 @@ class FeedViewModel : ViewModel() {
             commentsByPost = comments
         )
     }.stateIn(
-        scope,
+        viewModelScope,
         SharingStarted.Eagerly,
         FeedUiState(
             rankedPosts = SeedData.posts,
@@ -83,21 +85,38 @@ class FeedViewModel : ViewModel() {
     )
 
     init {
-        scope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
+            val restored = CommentOfflineStore.load(appContext)
+            val activeMap = if (!restored.isNullOrEmpty()) {
+                commentsByPost.value = restored
+                posts.update { list ->
+                    list.map { post ->
+                        val thread = restored[post.id] ?: return@map post
+                        val total = thread.sumOf { 1 + it.replies.size }
+                        post.copy(commentsCount = maxOf(post.commentsCount, total))
+                    }
+                }
+                restored
+            } else {
+                CommentOfflineStore.saveAsync(appContext, commentsByPost.value)
+                commentsByPost.value
+            }
+
             val now = System.currentTimeMillis()
-            commentsByPost.value.forEach { (pid, list) ->
+            activeMap.forEach { (pid, list) ->
                 list.forEach { c ->
-                    EfalEngine.syncCommentNative(pid, c.id, c.likesCount.toLong(), c.replies.size.toLong(), c.verified, now)
+                    val hasGif = !c.gifUrl.isNullOrBlank() || !c.gifLabel.isNullOrBlank()
+                    EfalEngine.syncCommentNative(pid, c.id, c.likesCount.toLong(), c.replies.size.toLong(), c.verified, hasGif, now)
                 }
             }
         }
-        scope.launch {
+        viewModelScope.launch(Dispatchers.Default) {
             combine(posts, seenVersion) { list, _ -> list }.collectLatest { list ->
                 syncFeedIndex(list)
                 rankedPosts.value = rank(list)
             }
         }
-        scope.launch {
+        viewModelScope.launch(Dispatchers.Default) {
             seenChannel.receiveAsFlow()
                 .onEach { id ->
                     EfalEngine.markSeen(id)
@@ -141,8 +160,10 @@ class FeedViewModel : ViewModel() {
         )
         commentsByPost.update { map ->
             val currentList = map[postId].orEmpty()
-            EfalEngine.syncCommentNative(postId, newComment.id, 0L, 0L, profile.verified)
-            map + (postId to (listOf(newComment) + currentList))
+            EfalEngine.syncCommentNative(postId, newComment.id, 0L, 0L, profile.verified, hasGif, now)
+            val nextMap = map + (postId to (listOf(newComment) + currentList))
+            CommentOfflineStore.saveAsync(appContext, nextMap)
+            nextMap
         }
         posts.update { list ->
             list.map { if (it.id == postId) it.copy(commentsCount = it.commentsCount + 1) else it }
@@ -175,13 +196,16 @@ class FeedViewModel : ViewModel() {
             val updated = currentList.map { comment ->
                 if (comment.id == commentId) {
                     val nextReplies = comment.replies + newReply
-                    EfalEngine.syncCommentNative(postId, comment.id, comment.likesCount.toLong(), nextReplies.size.toLong(), comment.verified)
+                    val parentHasGif = !comment.gifUrl.isNullOrBlank() || !comment.gifLabel.isNullOrBlank()
+                    EfalEngine.syncCommentNative(postId, comment.id, comment.likesCount.toLong(), nextReplies.size.toLong(), comment.verified, parentHasGif, now)
                     comment.copy(replies = nextReplies)
                 } else {
                     comment
                 }
             }
-            map + (postId to updated)
+            val nextMap = map + (postId to updated)
+            CommentOfflineStore.saveAsync(appContext, nextMap)
+            nextMap
         }
         posts.update { list ->
             list.map { if (it.id == postId) it.copy(commentsCount = it.commentsCount + 1) else it }
@@ -196,7 +220,8 @@ class FeedViewModel : ViewModel() {
                     comment
                 } else if (replyId == null) {
                     val (nextLiked, nextCount) = EfalEngine.toggleCommentLikeNative(comment.id, comment.isLiked, comment.likesCount)
-                    EfalEngine.syncCommentNative(postId, comment.id, nextCount.toLong(), comment.replies.size.toLong(), comment.verified)
+                    val hasGif = !comment.gifUrl.isNullOrBlank() || !comment.gifLabel.isNullOrBlank()
+                    EfalEngine.syncCommentNative(postId, comment.id, nextCount.toLong(), comment.replies.size.toLong(), comment.verified, hasGif)
                     comment.copy(isLiked = nextLiked, likesCount = nextCount)
                 } else {
                     comment.copy(
@@ -211,7 +236,9 @@ class FeedViewModel : ViewModel() {
                     )
                 }
             }
-            map + (postId to updated)
+            val nextMap = map + (postId to updated)
+            CommentOfflineStore.saveAsync(appContext, nextMap)
+            nextMap
         }
     }
 
@@ -245,11 +272,15 @@ class FeedViewModel : ViewModel() {
     fun deletePost(postId: String) {
         posts.update { list -> list.filterNot { it.id == postId } }
         savedIds.update { it - postId }
-        commentsByPost.update { it - postId }
+        commentsByPost.update { map ->
+            val nextMap = map - postId
+            CommentOfflineStore.saveAsync(appContext, nextMap)
+            nextMap
+        }
     }
 
     fun updateProfile(name: String, rawHandle: String, bio: String, avatarUrl: String?) {
-        scope.launch {
+        viewModelScope.launch(Dispatchers.Default) {
             val current = currentUser.value
             val cleanHandle = EfalEngine.sanitizeHandle(rawHandle)
             val cleanName = name.trim().ifEmpty { current.displayName }
@@ -263,7 +294,7 @@ class FeedViewModel : ViewModel() {
                 }
             }
             commentsByPost.update { map ->
-                map.mapValues { (_, list) ->
+                val nextMap = map.mapValues { (_, list) ->
                     list.map { c ->
                         val updatedComment = if (c.handle == current.handle) {
                             c.copy(handle = cleanHandle, authorName = cleanName, avatarUrl = avatarUrl)
@@ -277,6 +308,8 @@ class FeedViewModel : ViewModel() {
                         )
                     }
                 }
+                CommentOfflineStore.saveAsync(appContext, nextMap)
+                nextMap
             }
             currentUser.value = current.copy(
                 displayName = cleanName,
@@ -285,11 +318,6 @@ class FeedViewModel : ViewModel() {
                 avatarUrl = avatarUrl
             )
         }
-    }
-
-    override fun onCleared() {
-        scope.cancel()
-        super.onCleared()
     }
 
     private fun rank(list: List<FeedPost>): List<FeedPost> {
